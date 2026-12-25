@@ -111,10 +111,16 @@ class BailianEngine implements Engine {
 
   @override
   Future<String> submitFiletrans({required String wavPathOrUrl, bool diarization = true}) async {
+    // 本地路径走**流式上传**（uploadLocalFileStream）：长会议 WAV 可达数百 MB，
+    // 旧的 uploadLocalFile 是「200MB 硬上限 + readAsBytes 整读内存」，长会议
+    // 必触发 E_TOO_LARGE（16kHz/16bit/mono ≈ 115MB/小时，约 1h45m 触顶）——
+    // 这正是「长会议无法生成录音稿」的直接成因。
+    // 流式版上限走 importMaxMb（2GB，与百炼 filetrans 官方 ≤2GB 限制对齐），
+    // 且不整读内存。语义与导入链路一致，均为「本地文件 → 临时 OSS」。
     final String fileUrl =
         wavPathOrUrl.startsWith('oss://') || wavPathOrUrl.startsWith('http')
             ? wavPathOrUrl
-            : await _filetrans.uploadLocalFile(wavPathOrUrl);
+            : await _filetrans.uploadLocalFileStream(wavPathOrUrl);
     return (await _filetrans.submitFiletrans(fileUrl, diarization: diarization)).taskId;
   }
 
