@@ -32,6 +32,7 @@ class MinutesScreen extends StatelessWidget {
     this.notice,
     this.noticeAction,
     this.onNoticeAction,
+    this.noticeActionBusy = false,
     this.headerCollapsed = false,
     this.onToggleHeaderCollapse,
   });
@@ -80,6 +81,9 @@ class MinutesScreen extends StatelessWidget {
 
   /// 提示条动作回调（为 null 时提示条展示转圈）。
   final VoidCallback? onNoticeAction;
+
+  /// 动作按钮忙碌态（true = 按钮转圈并禁点，给「已受理」的即时反馈）。
+  final bool noticeActionBusy;
 
   @override
   Widget build(BuildContext context) {
@@ -148,20 +152,35 @@ class MinutesScreen extends StatelessWidget {
                   ),
                   if (onNoticeAction != null && noticeAction != null)
                     TextButton(
-                      onPressed: onNoticeAction,
+                      onPressed: noticeActionBusy ? null : onNoticeAction,
                       style: TextButton.styleFrom(
                         foregroundColor: AppColors.orange,
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         minimumSize: const Size(0, 30),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
-                      child: Text(
-                        noticeAction!,
-                        style: AppTextStyles.metaSmall.copyWith(
-                          color: AppColors.orange,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                      child: noticeActionBusy
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                const AppSpinner(size: 11),
+                                const SizedBox(width: 6),
+                                Text(
+                                  noticeAction!,
+                                  style: AppTextStyles.metaSmall.copyWith(
+                                    color: AppColors.orange.withValues(alpha: 0.6),
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Text(
+                              noticeAction!,
+                              style: AppTextStyles.metaSmall.copyWith(
+                                color: AppColors.orange,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                     ),
                 ],
               ),

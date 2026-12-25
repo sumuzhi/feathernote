@@ -360,7 +360,9 @@ class AppConfig {
       buildStamp: Secrets.buildStamp,
       updateManifestUrl: _readString(
         'UPDATE_MANIFEST_URL',
-        'https://2d1c7d182ab842d9adc9e83f7f76e75f.app.workbuddy.host/version.json',
+        // 2026-12-25 起发布平台要求 sharecode 门槛：裸链接返回「链接不完整」页，
+        // manifest 与 downloadUrl 必须携带 sharecode 才能访问（与 release.sh 保持一致）。
+        'https://2d1c7d182ab842d9adc9e83f7f76e75f.app.workbuddy.host/version.json?sharecode=RLHJTEWJZ5',
       ),
     );
   }

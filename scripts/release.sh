@@ -5,6 +5,12 @@
 #   ./scripts/release.sh <版本号> ["更新说明"]
 #   例：./scripts/release.sh 1.0.13 "备份按每场会议单独导出 md"
 #
+# CDN sharecode（2026-12-25 起发布平台要求链接携带）：manifest 与 downloadUrl
+# 都必须带 sharecode 才能访问（裸链接返回「链接不完整」页）。App 侧默认
+# updateManifestUrl 已写同一 sharecode（lib/core/config/app_config.dart）——
+# ⚠️ 若平台重新部署后 sharecode 变化，需同步改这里与 app_config.dart。
+CDN_SHARECODE="RLHJTEWJZ5"
+#
 # 做了什么（与人工流水线一致）：
 #   1. bump pubspec 版本（build number = 末段补丁号 + 1，强制单调递增）并提交；
 #   2. 临时 gradle.properties daemon=false → 构建 arm64-v8a split Release APK
@@ -146,7 +152,7 @@ cat > apk-share/version.json << EOF
   "versionCode": ${APK_CODE},
   "buildStamp": "${STAMP}",
   "minVersionCode": 1,
-  "downloadUrl": "https://2d1c7d182ab842d9adc9e83f7f76e75f.app.workbuddy.host/${APK_NAME}",
+  "downloadUrl": "https://2d1c7d182ab842d9adc9e83f7f76e75f.app.workbuddy.host/${APK_NAME}?sharecode=${CDN_SHARECODE}",
   "releaseNotes": "${NOTES_HTML}",
   "forceUpdate": false
 }

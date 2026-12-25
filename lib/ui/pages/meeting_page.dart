@@ -303,6 +303,7 @@ class _MeetingPageState extends ConsumerState<MeetingPage> {
         FinalizeStatus.pending => _regenerateFinalize,
         _ => null,
       },
+      noticeActionBusy: _retryingFinalize || _regeneratingFinalize,
       minutes: bundle.view,
       // 关闭 = 回到来源页（压栈 pop）；无栈（深链）时兜底回历史。
       onClose: () => context.canPop() ? context.pop() : context.go('/history'),
@@ -402,6 +403,9 @@ class _MeetingPageState extends ConsumerState<MeetingPage> {
 
   /// 「终稿处理中」卡死后的「重新生成」：放弃旧终稿链路并重新提交
   /// （归档 WAV 复用；与「重试转写」同一后端门面，仅状态门槛不同）。
+  ///
+  /// 受理成功后**立即弹 toast**——横幅仍是「终稿处理中」观感不变，
+  /// 没有这一步用户会以为点了没反应（2026-12-25 用户反馈）。
   Future<void> _regenerateFinalize() async {
     if (_regeneratingFinalize) return;
     _regeneratingFinalize = true;
@@ -409,6 +413,9 @@ class _MeetingPageState extends ConsumerState<MeetingPage> {
       final api = await ref.read(backendProvider.future);
       await api.regenerateFinalize(widget.meetingId);
       if (!mounted) return;
+      ref
+          .read(toastProvider.notifier)
+          .show('终稿已重新提交，正在处理中…', tone: ToastTone.success);
       await _refresh();
     } catch (error) {
       if (!mounted) return;
