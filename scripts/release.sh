@@ -136,7 +136,7 @@ fi
 echo "✅ APK 真实 versionCode=${APK_CODE}（pubspec build number=${VERSION_CODE}，ABI 偏移=$((APK_CODE - VERSION_CODE))）"
 
 # ── 4. 由模板重新生成 version.json / index.html ───────────────────────────────
-step "4/6 生成 version.json / index.html"
+step "4/6 生成 version.json（index.html 为静态官网，不重新生成）"
 # HTML 转义更新说明（& < >）。
 NOTES_HTML=$(printf '%s' "$NOTES" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')
 
@@ -152,126 +152,14 @@ cat > apk-share/version.json << EOF
 }
 EOF
 
-cat > apk-share/index.html << EOF
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate" />
-  <title>声羽 FeatherNote 安装包</title>
-  <style>
-    :root { color-scheme: light; }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-      background: #FAF3EC;
-      color: #2b2b2b;
-      display: flex;
-      justify-content: center;
-      padding: 28px 18px 40px;
-    }
-    .card {
-      width: 100%;
-      max-width: 420px;
-      background: #fff;
-      border-radius: 20px;
-      box-shadow: 0 10px 30px rgba(240,120,60,0.12);
-      padding: 28px 22px 26px;
-      text-align: center;
-    }
-    .badge {
-      display: inline-block;
-      background: #FBE9DB;
-      color: #F0783C;
-      font-size: 13px;
-      font-weight: 600;
-      padding: 6px 12px;
-      border-radius: 999px;
-      margin-bottom: 14px;
-    }
-    h1 { font-size: 21px; margin: 6px 0 4px; }
-    .sub { color: #8a8a8a; font-size: 14px; margin: 0 0 22px; }
-    .dl {
-      display: inline-block;
-      width: 100%;
-      text-decoration: none;
-      background: #F0783C;
-      color: #fff;
-      font-size: 17px;
-      font-weight: 600;
-      padding: 15px 18px;
-      border-radius: 14px;
-      transition: opacity .15s ease;
-    }
-    .dl:active { opacity: .85; }
-    .arch {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      margin: 8px 2px 6px;
-      font-size: 13px;
-      color: #8a8a8a;
-    }
-    .arch b { color: #2b2b2b; font-size: 14px; }
-    .meta { font-size: 13px; color: #8a8a8a; margin: 6px 0 0; }
-    .note {
-      margin-top: 22px;
-      text-align: left;
-      background: #FFF0E3;
-      border-radius: 12px;
-      padding: 14px 16px;
-      font-size: 13px;
-      line-height: 1.7;
-      color: #7a5a44;
-    }
-    .note b { color: #F0783C; }
-    .ver {
-      margin-top: 20px;
-      text-align: left;
-      background: #F7F4F0;
-      border-radius: 12px;
-      padding: 13px 16px;
-      font-size: 12.5px;
-      line-height: 1.8;
-      color: #6b6b6b;
-    }
-    .ver b { color: #2b2b2b; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
-    .ver .t { font-size: 13px; font-weight: 700; color: #2b2b2b; margin-bottom: 4px; }
-    .updated { color: #2e9e5b; font-weight: 700; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <span class="badge">声羽 FeatherNote · 会议纪要</span>
-    <h1>声羽 FeatherNote 安卓安装包</h1>
-    <p class="sub">⚠️ 已更名并更换包名：安装前请先卸载旧版 App</p>
-
-    <div class="arch"><b>Release 版（arm64 · 推荐）</b><span>约 30 MB</span></div>
-    <a class="dl" href="${APK_NAME}" download>⬇ 下载 Release 版 APK</a>
-    <p class="meta">arm64-v8a 单架构 · AOT 编译 · 体积小 · 与既有安装同形态可直接覆盖</p>
-
-    <div class="note">
-      <b>安装前请先授权：</b><br />
-      安卓系统默认禁止未知来源安装。下载后点击安装，若提示「已阻止安装」，
-      请前往 <b>设置 → 安全 → 安装未知应用</b>，允许你当前使用的浏览器，再返回继续安装。
-    </div>
-
-    <div class="ver">
-      <div class="t">版本信息 <span class="updated">● 最新构建已发布</span></div>
-      构建时间：<b>${BUILD_TIME}</b><br />
-      构建戳：<b>${STAMP}</b><br />
-      Release 大小 / MD5：<b>30.2 MB</b> / <b>${MD5_SHORT}</b>
-      <br /><br />
-      📱 <b>核对方法</b>：安装后打开 App 的「设置」页，最底部版本行会显示
-      <b>${STAMP}</b> —— 与这里一致，说明你手机上就是最新版。
-      <br />✦ <b>本版更新（${VERSION}）</b>：${NOTES_HTML}
-    </div>
-  </div>
-</body>
-</html>
-EOF
+# index.html：官网/下载页为静态设计（视觉与动画内置），页面数据全部在浏览器端
+# 运行时从 version.json 动态拉取（版本号 / 构建戳 / 更新说明 / 下载链接），
+# 因此发布时**不再重新生成** index.html，避免覆盖手工维护的官网设计。
+# 若 apk-share/index.html 缺失（如误删），直接报错提醒，而不是生成旧模板。
+if [ ! -f apk-share/index.html ]; then
+  echo "❌ apk-share/index.html 缺失——请从仓库/备份恢复官网文件（发布不再自动生成）"
+  exit 1
+fi
 
 # JSON 合法性自检 + versionCode 与 APK 实读值一致性（python3 为 macOS 自带）。
 python3 - "$APK_CODE" <<'PY' || { echo "❌ version.json 自检失败"; exit 1; }
@@ -280,7 +168,7 @@ data = json.load(open('apk-share/version.json'))
 assert data['versionCode'] == int(sys.argv[1]), (data['versionCode'], sys.argv[1])
 print('✅ version.json versionCode=%d 与 APK 一致' % data['versionCode'])
 PY
-echo "✅ version.json / index.html 已重新生成"
+echo "✅ version.json 已重新生成（index.html 静态官网保持不变）"
 
 # ── 5. push ────────────────────────────────────────────────────────────────────
 step "5/6 git push"
