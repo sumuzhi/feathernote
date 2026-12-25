@@ -693,6 +693,61 @@ class TranscriptionService {
     }
   }
 
+  /// **重新生成终稿**（「终稿处理中」卡死的逃生门）。
+  ///
+  /// 场景：`finalize_status == pending` 但链路实际已死（App 被杀 / poller 中断 /
+  /// 弱网上传超时后未落 failed），页面永远停在「终稿处理中」没有出路。
+  /// 与 [retryFinalize] 的两点区别：
+  /// - 允许 `pending` 状态（retry 只认 failed）；
+  /// - 若 poller 仍有同会议在途链路，先 [FinalizePoller.abandon] 停掉再重启——
+  ///   否则 [FinalizePoller.start] 的并发幂等守卫会复用旧 Future，
+  ///   「重新生成」看似成功实则什么都没做。
+  ///
+  /// 抛错语义与 [retryFinalize] 一致：前置检查 / 归档解析失败同步抛 [AppError]；
+  /// 链路内的异步失败由 poller 落盘 + 广播。
+  Future<void> regenerateFinalize(String meetingId) async {
+    final Meeting? meeting = await persistence.loadMeeting(meetingId);
+    if (meeting == null) {
+      throw const AppError(ErrorCode.internal, '会议不存在，无法重新生成');
+    }
+    if (meeting.finalizeStatus != FinalizeStatus.pending &&
+        meeting.finalizeStatus != FinalizeStatus.failed) {
+      throw const AppError(ErrorCode.internal, '当前状态无需重新生成终稿');
+    }
+    final String? audioKey = meeting.audioKey;
+    if (audioKey == null) {
+      throw const AppError(ErrorCode.internal, '录音归档缺失（audioKey=null），无法重新生成');
+    }
+    final String? wavPath = await _resolveArchivePath(audioKey);
+    if (wavPath == null) {
+      throw const AppError(ErrorCode.internal, '录音文件已丢失，无法重新生成');
+    }
+    // 在途守卫：poller 里还挂着同会议链路时先放弃（落 failed + 停止推进），
+    // 随后 start 会把状态重新写回 pending。
+    final FinalizePoller? poller = finalizePoller;
+    if (poller != null && poller.isInflight(meetingId)) {
+      await poller.abandon(meetingId);
+    }
+    // 清掉旧错误并回到 pending，让 UI 立即切回「处理中」观感；
+    // 后续真实结果由 poller 落盘覆盖。
+    final Meeting? current = await persistence.loadMeeting(meetingId);
+    if (current != null) {
+      await persistence.saveMeeting(
+        current.copyWith(
+          finalizeStatus: FinalizeStatus.pending,
+          clearFinalizeError: true,
+        ),
+      );
+    }
+    try {
+      await startFinalize(meetingId, wavPath: wavPath);
+    } catch (error) {
+      logWarn('transcription', '重新生成终稿失败 meeting=$meetingId：$error');
+      await _markFinalizeFailed(meetingId, error.toString());
+      rethrow;
+    }
+  }
+
   /// 终稿完成回调（由 [FinalizePoller] 调用）：**先落库再广播**。
   Future<void> handleFinalizeComplete(
     String meetingId,

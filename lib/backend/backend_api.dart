@@ -185,6 +185,12 @@ abstract class BackendApi {
   /// 重试失败的终稿（复用归档 WAV；仅 `finalizeStatus == failed` 时可调）。
   Future<void> retryFinalize(String meetingId);
 
+  /// 重新生成终稿（「终稿处理中」卡死的逃生门；pending / failed 均可调）。
+  ///
+  /// 与 [retryFinalize] 的区别：允许 pending 状态，且会先放弃 poller 里的
+  /// 在途链路再重启，保证「卡死后点按钮」一定触发真实的重新提交。
+  Future<void> regenerateFinalize(String meetingId);
+
   // ── 导入音视频（设计 §8.4；SSOT = docs/IMPORT-PIPELINE-DESIGN.md）──
 
   /// 开始导入（预检通过后调用）：建 meeting（`import_pending`）→ 后台跑四步状态机。
@@ -447,6 +453,10 @@ class BackendApiImpl implements BackendApi {
   @override
   Future<void> retryFinalize(String meetingId) =>
       transcriptionService.retryFinalize(meetingId);
+
+  @override
+  Future<void> regenerateFinalize(String meetingId) =>
+      transcriptionService.regenerateFinalize(meetingId);
 
   @override
   Future<Meeting> startImport(ImportRequest req) => importService.startImport(req);

@@ -56,6 +56,7 @@ class _MeetingPageState extends ConsumerState<MeetingPage> {
   StreamSubscription<TranscriptEvent>? _eventSubscription;
   String? _finalizeError;
   bool _retryingFinalize = false;
+  bool _regeneratingFinalize = false;
 
   @override
   void initState() {
@@ -290,12 +291,18 @@ class _MeetingPageState extends ConsumerState<MeetingPage> {
           '${formatDayTime(meeting.createdAt)}',
       badgeText: badgeText,
       notice: _noticeFor(meeting),
-      noticeAction: meeting.finalizeStatus == FinalizeStatus.failed
-          ? '重试转写'
-          : null,
-      onNoticeAction: meeting.finalizeStatus == FinalizeStatus.failed
-          ? _retryFinalize
-          : null,
+      noticeAction: switch (meeting.finalizeStatus) {
+        FinalizeStatus.failed => '重试转写',
+        // 「终稿处理中」的逃生门：链路卡死（App 被杀 / 轮询中断）时，
+        // 用户可主动放弃旧链路并重新提交，而不是永远卡在横幅上。
+        FinalizeStatus.pending => '重新生成',
+        _ => null,
+      },
+      onNoticeAction: switch (meeting.finalizeStatus) {
+        FinalizeStatus.failed => _retryFinalize,
+        FinalizeStatus.pending => _regenerateFinalize,
+        _ => null,
+      },
       minutes: bundle.view,
       // 关闭 = 回到来源页（压栈 pop）；无栈（深链）时兜底回历史。
       onClose: () => context.canPop() ? context.pop() : context.go('/history'),
@@ -390,6 +397,27 @@ class _MeetingPageState extends ConsumerState<MeetingPage> {
               tone: ToastTone.warning);
     } finally {
       _retryingFinalize = false;
+    }
+  }
+
+  /// 「终稿处理中」卡死后的「重新生成」：放弃旧终稿链路并重新提交
+  /// （归档 WAV 复用；与「重试转写」同一后端门面，仅状态门槛不同）。
+  Future<void> _regenerateFinalize() async {
+    if (_regeneratingFinalize) return;
+    _regeneratingFinalize = true;
+    try {
+      final api = await ref.read(backendProvider.future);
+      await api.regenerateFinalize(widget.meetingId);
+      if (!mounted) return;
+      await _refresh();
+    } catch (error) {
+      if (!mounted) return;
+      ref
+          .read(toastProvider.notifier)
+          .show('重新生成失败：${friendlyFinalizeError(error.toString())}',
+              tone: ToastTone.warning);
+    } finally {
+      _regeneratingFinalize = false;
     }
   }
 
