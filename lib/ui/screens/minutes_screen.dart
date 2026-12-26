@@ -91,8 +91,21 @@ class MinutesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final MeetingInfoCardMetrics cardMetrics = MeetingInfoCardMetrics.of(
+      context,
+      title: meetingTitle,
+      meta: meetingMeta,
+      badgeText: badgeText,
+      hasTranscript: minutes.onOpenTranscript != null,
+      hasToggle: onToggleHeaderCollapse != null,
+    );
+    final double headerMinExtent =
+        headerCollapsed ? cardMetrics.collapsedExtent : cardMetrics.compactExtent;
+    final double headerMaxExtent =
+        headerCollapsed ? cardMetrics.collapsedExtent : cardMetrics.fullExtent;
+
     return ScreenFrame(
-      // 只滚动纪要卡内容：顶栏 / 信息卡 / 提示条固定（自行管理滚动）。
+      // 顶栏固定；信息卡作为置顶 Sliver 随内容滚动收起，纪要卡内容在其下滚动。
       scrollable: false,
       bottomSpacer: 0,
       bottomCta: Row(
@@ -121,95 +134,173 @@ class MinutesScreen extends StatelessWidget {
             actionIcon: Icons.ios_share_rounded,
             onAction: onShare,
           ),
-          // 固定 header：信息卡与提示条不随纪要内容滚动。
-          MeetingInfoCard(
-            title: meetingTitle,
-            meta: meetingMeta,
-            badgeText: badgeText,
-            // 「查看完整转写」入口（按参考图挂在顶部信息卡内，替代原卡片底部行）。
-            transcriptChars: minutes.transcriptChars,
-            onOpenTranscript: minutes.onOpenTranscript,
-            // header 收缩（用户要求）：点击信息卡收起为小号标题行，给内容让空间。
-            collapsed: headerCollapsed,
-            onToggleCollapse: onToggleHeaderCollapse,
-          ),
-          if (notice != null)
-            Container(
-              margin: const EdgeInsets.fromLTRB(AppSpacing.page, 12, AppSpacing.page, 0),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: AppColors.orangeSoft,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-              ),
-              child: Row(
-                children: <Widget>[
-                  // 处理中展示转圈 + 文字呼吸动画；失败（带动作）展示重试按钮。
-                  if (noticeProcessing || onNoticeAction == null) ...<Widget>[
-                    const SizedBox(width: 20, height: 20, child: AppSpinner(size: 12)),
-                    const SizedBox(width: 10),
-                  ],
-                  Expanded(
-                    child: noticeProcessing
-                        ? _PulsingNoticeText(text: notice!)
-                        : Text(
-                            notice!,
-                            style: AppTextStyles.metaSmall.copyWith(color: AppColors.orange),
-                          ),
-                  ),
-                  if (onNoticeAction != null && noticeAction != null)
-                    TextButton(
-                      onPressed: noticeActionBusy ? null : onNoticeAction,
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.orange,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        minimumSize: const Size(0, 30),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      child: noticeActionBusy
-                          ? Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                const AppSpinner(size: 11),
-                                const SizedBox(width: 6),
-                                Text(
-                                  noticeAction!,
-                                  style: AppTextStyles.metaSmall.copyWith(
-                                    color: AppColors.orange.withValues(alpha: 0.6),
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            )
-                          : Text(
-                              noticeAction!,
-                              style: AppTextStyles.metaSmall.copyWith(
-                                color: AppColors.orange,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                    ),
-                ],
-              ),
-            ),
-          // header 与内容区之间的固定间隔（放滚动区外，滚动时不消失）。
-          const SizedBox(height: 16),
-          // 仅纪要卡内容滚动（底部留白避开 CTA：手势条 inset + CTA 高度 + 余量）。
           Expanded(
-            child: SingleChildScrollView(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
-              ),
-              child: MinutesCard(
-                view: minutes,
-                // 顶部间距由上方固定 SizedBox 提供，卡片自带 margin 归零。
-                margin: const EdgeInsets.fromLTRB(AppSpacing.page, 0, AppSpacing.page, 0),
-              ),
+            child: CustomScrollView(
+              slivers: <Widget>[
+                // 置顶信息卡：下滚时元信息渐隐、标题与转写入口缩小并收敛为图标；
+                // 上滚反向还原（滚动位置由 Sliver 自身驱动）。
+                SliverPersistentHeader(
+                  pinned: true,
+                  delegate: _MinutesHeaderDelegate(
+                    minExtent: headerMinExtent,
+                    maxExtent: headerMaxExtent,
+                    builder: (double progress) => MeetingInfoCard(
+                      title: meetingTitle,
+                      meta: meetingMeta,
+                      badgeText: badgeText,
+                      // 「查看完整转写」入口（按参考图挂在顶部信息卡内）。
+                      transcriptChars: minutes.transcriptChars,
+                      onOpenTranscript: minutes.onOpenTranscript,
+                      // 手动点击收起（旧能力保留）。
+                      collapsed: headerCollapsed,
+                      onToggleCollapse: onToggleHeaderCollapse,
+                      collapseProgress: progress,
+                    ),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      if (notice != null)
+                        Container(
+                          margin: const EdgeInsets.fromLTRB(
+                            AppSpacing.page,
+                            12,
+                            AppSpacing.page,
+                            0,
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                          decoration: BoxDecoration(
+                            color: AppColors.orangeSoft,
+                            borderRadius: BorderRadius.circular(AppRadius.md),
+                          ),
+                          child: Row(
+                            children: <Widget>[
+                              // 处理中展示转圈 + 文字呼吸动画；失败（带动作）展示重试按钮。
+                              if (noticeProcessing || onNoticeAction == null) ...<Widget>[
+                                const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: AppSpinner(size: 12),
+                                ),
+                                const SizedBox(width: 10),
+                              ],
+                              Expanded(
+                                child: noticeProcessing
+                                    ? _PulsingNoticeText(text: notice!)
+                                    : Text(
+                                        notice!,
+                                        style: AppTextStyles.metaSmall.copyWith(
+                                          color: AppColors.orange,
+                                        ),
+                                      ),
+                              ),
+                              if (onNoticeAction != null && noticeAction != null)
+                                TextButton(
+                                  onPressed: noticeActionBusy ? null : onNoticeAction,
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: AppColors.orange,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    minimumSize: const Size(0, 30),
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: noticeActionBusy
+                                      ? Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: <Widget>[
+                                            const AppSpinner(size: 11),
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              noticeAction!,
+                                              style: AppTextStyles.metaSmall.copyWith(
+                                                color: AppColors.orange.withValues(alpha: 0.6),
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
+                                        )
+                                      : Text(
+                                          noticeAction!,
+                                          style: AppTextStyles.metaSmall.copyWith(
+                                            color: AppColors.orange,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      // header 与内容区之间的固定间隔。
+                      const SizedBox(height: 16),
+                      MinutesCard(
+                        view: minutes,
+                        // 顶部间距由上方固定 SizedBox 提供，卡片自带 margin 归零。
+                        margin: const EdgeInsets.fromLTRB(
+                          AppSpacing.page,
+                          0,
+                          AppSpacing.page,
+                          0,
+                        ),
+                      ),
+                      // 底部留白避开 CTA：手势条 inset + CTA 高度 + 余量。
+                      SizedBox(height: MediaQuery.viewPaddingOf(context).bottom + 100),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ],
       ),
     );
   }
+}
+
+/// 纪要页顶部信息卡置顶 Sliver：随滚动吸附并折叠（滚动收起动画）。
+class _MinutesHeaderDelegate extends SliverPersistentHeaderDelegate {
+  _MinutesHeaderDelegate({
+    required this.minExtent,
+    required this.maxExtent,
+    required this.builder,
+  });
+
+  @override
+  final double minExtent;
+
+  @override
+  final double maxExtent;
+
+  /// 按收起进度（0..1）构建信息卡。
+  final Widget Function(double progress) builder;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    final double range = maxExtent - minExtent;
+    final double progress =
+        range <= 0 ? 0.0 : (shrinkOffset / range).clamp(0.0, 1.0);
+    final double currentExtent = maxExtent - shrinkOffset.clamp(0.0, range);
+    return ColoredBox(
+      color: AppColors.bg,
+      child: SizedBox(
+        height: currentExtent,
+        child: builder(progress),
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _MinutesHeaderDelegate oldDelegate) =>
+      oldDelegate.minExtent != minExtent ||
+      oldDelegate.maxExtent != maxExtent ||
+      oldDelegate.builder != builder;
 }
 
 /// 处理中提示文字：透明度 1.0 ↔ 0.45 呼吸动画（系统开启减弱动态效果时静态展示）。

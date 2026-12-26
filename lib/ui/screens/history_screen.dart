@@ -126,71 +126,168 @@ class HistoryScreen extends StatelessWidget {
   bool get _isEmpty => variant == HistoryVariant.empty;
   bool get _isSearchEmpty => variant == HistoryVariant.searchEmpty;
 
-  @override
-  Widget build(BuildContext context) {
-    return ScreenFrame(
-      // 只滚动内容列表：标题 / 搜索 / 筛选 chips 固定在顶部不随列表滚动。
-      scrollable: false,
-      scrollController: scrollController,
-      tabIndex: selectedTab,
-      onTabTap: onTabTap,
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+  static double _measureText(BuildContext context, String text, TextStyle style) {
+    // Text 的生效样式 = DefaultTextStyle（Material 下为 bodyMedium，含行高）
+    // 与显式 style 合并；不合并会低估实际行高，导致置顶头部高度不足。
+    final TextStyle effective = (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
+        .merge(style);
+    final TextPainter painter = TextPainter(
+      text: TextSpan(text: text, style: effective),
+      maxLines: 1,
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      ellipsis: '…',
+    )..layout();
+    return painter.height;
+  }
+
+  /// 标题块（历史记录 + 副标题 + 可选排序按钮）。
+  Widget _buildTitleBlock(BuildContext context, {required bool showSort}) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.page, 14, AppSpacing.page, 0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(AppSpacing.page, 14, AppSpacing.page, 0),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      // 用户要求：标题缩小（原 pageTitle 34 → sectionTitle 20）。
-                      Text('历史记录', style: AppTextStyles.sectionTitle),
-                      if (subtitle != null) ...<Widget>[
-                        const SizedBox(height: 5),
-                        Text(subtitle!, style: AppTextStyles.meta),
-                      ],
-                    ],
-                  ),
+                // 用户要求：标题缩小（原 pageTitle 34 → sectionTitle 20）。
+                Text(
+                  '历史记录',
+                  style: AppTextStyles.sectionTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                // 用户要求：移除右上角筛选 icon（筛选 chips 仍保留在标题下方）。
-                if (variant == HistoryVariant.longList && onSort != null)
-                  _SortButton(label: sortLabel, onTap: onSort!),
+                if (subtitle != null) ...<Widget>[
+                  const SizedBox(height: 5),
+                  Text(
+                    subtitle!,
+                    style: AppTextStyles.meta,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ],
             ),
           ),
-          SearchField(
-            hintText: _isEmpty ? '搜索会议标题或纪要内容…' : searchHint,
-            controller: searchController,
-            enabled: !_isEmpty,
-            focused: _isSearchEmpty,
-            onChanged: onSearchChanged,
-            onClear: _isSearchEmpty ? onSearchClear : null,
+          // 用户要求：移除右上角筛选 icon（筛选 chips 仍保留在标题下方）。
+          if (showSort && onSort != null) ...<Widget>[
+            const SizedBox(width: 12),
+            _SortButton(label: sortLabel, onTap: onSort!),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSearchField() {
+    return SearchField(
+      hintText: _isEmpty ? '搜索会议标题或纪要内容…' : searchHint,
+      controller: searchController,
+      enabled: !_isEmpty,
+      focused: _isSearchEmpty,
+      onChanged: onSearchChanged,
+      onClear: _isSearchEmpty ? onSearchClear : null,
+    );
+  }
+
+  Widget _buildChips() {
+    return FilterChipRow(
+      items: filters,
+      onTap: onFilterChanged,
+      enabled: !_isEmpty,
+    );
+  }
+
+  /// 滚动阈值后固定展示的紧凑头部：搜索框 + 时间过滤选择器。
+  Widget _buildCompactHeader() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _buildSearchField(),
+        _buildChips(),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isList =
+        variant == HistoryVariant.list || variant == HistoryVariant.longList;
+    final bool showSort = variant == HistoryVariant.longList && onSort != null;
+
+    if (!isList) {
+      return ScreenFrame(
+        // 空态 / 搜索无结果：头部静态不滚动，仅下方空态占位。
+        scrollable: false,
+        scrollController: scrollController,
+        tabIndex: selectedTab,
+        onTabTap: onTabTap,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            _buildTitleBlock(context, showSort: false),
+            _buildSearchField(),
+            _buildChips(),
+            const SizedBox(height: 10),
+            Expanded(child: _buildEmptyState(context)),
+          ],
+        ),
+      );
+    }
+
+    // 滚动收起动画：
+    // - 下滚时标题块随滚动缩小并淡出；
+    // - 到达阈值后搜索框 + 时间过滤选择器（chips）置顶固定；
+    // - 上滚反向还原。
+    final double titleTextHeight =
+        _measureText(context, '历史记录', AppTextStyles.sectionTitle);
+    final double subtitleHeight = subtitle == null
+        ? 0
+        : 5 + _measureText(context, subtitle!, AppTextStyles.meta);
+    final double titleColumnHeight = titleTextHeight + subtitleHeight;
+    final double titleRowHeight = showSort
+        ? (titleColumnHeight > 40 ? titleColumnHeight : 40)
+        : titleColumnHeight;
+    final double titleExtent = 14 + titleRowHeight;
+    final String sampleChip = filters.isEmpty ? '全部' : filters.first.label;
+    final double compactExtent = 16 +
+        AppSpacing.searchBar +
+        15 +
+        (_measureText(context, sampleChip, AppTextStyles.chip) + 16) +
+        1;
+    final double headerMaxExtent = titleExtent + compactExtent;
+
+    return ScreenFrame(
+      scrollable: false,
+      tabIndex: selectedTab,
+      onTabTap: onTabTap,
+      body: CustomScrollView(
+        controller: scrollController,
+        slivers: <Widget>[
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: _HistoryHeaderDelegate(
+              minExtent: compactExtent,
+              maxExtent: headerMaxExtent,
+              titleChild: _buildTitleBlock(context, showSort: showSort),
+              compactChild: _buildCompactHeader(),
+            ),
           ),
-          FilterChipRow(
-            items: filters,
-            onTap: onFilterChanged,
-            enabled: !_isEmpty,
-          ),
-          // 筛选组与列表之间的呼吸间距（避免 chips 与卡片贴在一起）。
-          const SizedBox(height: 10),
-          Expanded(
-            child: (_isEmpty || _isSearchEmpty)
-                ? _buildEmptyState(context)
-                : SingleChildScrollView(
-                    // 底部留白 = TabBar 全保留高度 + 20 余量：
-                    // 修复最后一条记录被浮动底栏遮住一半。
-                    padding: EdgeInsets.fromLTRB(
-                      AppSpacing.page,
-                      6,
-                      AppSpacing.page,
-                      AppTabBar.reservedHeight(context) + 20,
-                    ),
-                    child: _buildList(),
-                  ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.page,
+              16,
+              AppSpacing.page,
+              // 底部留白 = TabBar 全保留高度 + 20 余量：
+              // 修复最后一条记录被浮动底栏遮住一半。
+              AppTabBar.reservedHeight(context) + 20,
+            ),
+            sliver: SliverToBoxAdapter(child: _buildList()),
           ),
         ],
       ),
@@ -264,6 +361,86 @@ class HistoryGroupView {
 
   /// 卡片。
   final List<HistoryItemView> items;
+}
+
+/// 历史页置顶头部：标题块随滚动缩小淡出，搜索框 + 过滤 chips 吸附固定。
+class _HistoryHeaderDelegate extends SliverPersistentHeaderDelegate {
+  _HistoryHeaderDelegate({
+    required this.titleChild,
+    required this.compactChild,
+    required this.minExtent,
+    required this.maxExtent,
+  });
+
+  /// 标题块（随滚动缩放/淡出）。
+  final Widget titleChild;
+
+  /// 置顶紧凑区（搜索框 + 过滤 chips）。
+  final Widget compactChild;
+
+  @override
+  final double minExtent;
+
+  @override
+  final double maxExtent;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    final double range = maxExtent - minExtent;
+    final double progress =
+        range <= 0 ? 1.0 : (shrinkOffset / range).clamp(0.0, 1.0);
+    return ColoredBox(
+      color: AppColors.bg,
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final double titleHeight =
+              (constraints.maxHeight - minExtent).clamp(0.0, double.infinity);
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              SizedBox(
+                height: titleHeight,
+                child: ClipRect(
+                  child: OverflowBox(
+                    alignment: Alignment.topLeft,
+                    minHeight: 0,
+                    maxHeight: double.infinity,
+                    child: SizedBox(
+                      width: constraints.maxWidth,
+                      child: Transform.scale(
+                        scale: 1 - 0.18 * progress,
+                        alignment: Alignment.topLeft,
+                        child: Opacity(
+                          opacity: (1 - progress).clamp(0.0, 1.0),
+                          child: titleChild,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: constraints.maxWidth,
+                height: minExtent,
+                child: compactChild,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _HistoryHeaderDelegate oldDelegate) =>
+      oldDelegate.minExtent != minExtent ||
+      oldDelegate.maxExtent != maxExtent ||
+      oldDelegate.titleChild != titleChild ||
+      oldDelegate.compactChild != compactChild;
 }
 
 class _SortButton extends StatelessWidget {
