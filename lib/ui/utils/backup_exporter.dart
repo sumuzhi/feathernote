@@ -127,6 +127,7 @@ Map<String, dynamic> _meetingJson(Meeting m) => <String, dynamic>{
       'minutesPartial': m.minutesPartial,
       'minutesMd': m.minutesMd,
       'minutesPrompt': m.minutesPrompt,
+      'minutesModel': m.minutesModel,
       'minutesError': m.minutesError,
       'finalizeError': m.finalizeError,
       'importStatus': m.importStatus.value,

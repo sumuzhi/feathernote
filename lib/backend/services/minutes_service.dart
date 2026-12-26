@@ -20,6 +20,7 @@ import '../../domain/enums.dart';
 import '../../domain/meeting.dart';
 import '../engine/engine.dart';
 import '../storage/meeting_repository.dart';
+import 'llm_model_store.dart';
 import 'prompts.dart';
 import 'summary_prompts.dart';
 
@@ -147,6 +148,9 @@ class MinutesService {
     // 本次生成所用的总结 Prompt 名：声明在 try 外（finally 落盘要用）；
     // 前置守卫失败（未走到读取选择）时回落「标准会议纪要」占位。
     String promptName = '标准会议纪要';
+    // 本次生成所用的 LLM 模型：生成启动瞬间读取用户当前选择（未选则用配置默认），
+    // 此后切换模型不影响本次；落盘时随纪要写入 minutes_model。
+    String modelName = cfg.llmModel;
     try {
       meeting = await persistence.loadMeeting(meetingId);
       if (meeting == null) {
@@ -179,6 +183,7 @@ class MinutesService {
       final (String selectedName, String templateContent) =
           await loadSelectedPrompt();
       promptName = selectedName;
+      modelName = await loadSelectedLlmModel() ?? cfg.llmModel;
       final List<LlmMessage> messages = await buildMinutesMessages(
         meeting,
         templateOverride: templateContent,
@@ -192,7 +197,7 @@ class MinutesService {
         'minutes',
         '纪要生成开始 meeting=$meetingId',
         <String, Object?>{
-          'model': cfg.llmModel,
+          'model': modelName,
           'strategy': cfg.summaryStrategy,
           'prompt': promptName,
           'promptChars': promptChars,
@@ -218,7 +223,7 @@ class MinutesService {
           temperature: cfg.llmTemperature,
           maxTokens: cfg.llmMaxTokens,
           enableThinking: cfg.llmEnableThinking,
-          model: cfg.llmModel,
+          model: modelName,
         ),
       )) {
         if (task.superseded) break; // 被 force 重启作废：停止消费，不落盘
@@ -265,6 +270,7 @@ class MinutesService {
             meetingId,
             markdown: task.buffer.toString(),
             promptName: promptName,
+            modelName: modelName,
             completed: completed,
             failure: failure,
             hadComplete: hadComplete,
@@ -321,6 +327,7 @@ class MinutesService {
     required String note,
     String? minutesMd,
     String? minutesPrompt,
+    String? minutesModel,
     MeetingStatus? status,
     bool? minutesPartial,
     String? minutesError,
@@ -331,6 +338,7 @@ class MinutesService {
         meetingId,
         minutesMd: minutesMd,
         minutesPrompt: minutesPrompt,
+        minutesModel: minutesModel,
         status: status,
         minutesPartial: minutesPartial,
         minutesError: minutesError,
@@ -353,6 +361,7 @@ class MinutesService {
     String meetingId, {
     required String markdown,
     required String promptName,
+    required String modelName,
     required bool completed,
     required Object? failure,
     required bool hadComplete,
@@ -373,6 +382,8 @@ class MinutesService {
         meetingId,
         note: '残篇已落盘（生成中断）',
         minutesMd: hasContent ? markdown : null,
+        minutesPrompt: promptName,
+        minutesModel: modelName,
         status: MeetingStatus.stopped,
         minutesPartial: true,
         minutesError: readableError(failure),
@@ -387,6 +398,7 @@ class MinutesService {
           note: '纪要已落盘',
           minutesMd: markdown,
           minutesPrompt: promptName,
+          minutesModel: modelName,
           status: MeetingStatus.minutesReady,
           minutesPartial: false,
           clearMinutesError: true,
@@ -402,6 +414,8 @@ class MinutesService {
         meetingId,
         note: '残篇已落盘（订阅方取消）',
         minutesMd: markdown,
+        minutesPrompt: promptName,
+        minutesModel: modelName,
         status: MeetingStatus.stopped,
         minutesPartial: true,
         minutesError: meeting.minutesError ?? '生成中断（未完成）',

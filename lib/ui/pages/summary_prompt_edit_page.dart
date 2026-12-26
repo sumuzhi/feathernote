@@ -64,7 +64,7 @@ class _SummaryPromptEditPageState extends ConsumerState<SummaryPromptEditPage> {
     }
     if (!content.contains('{{meeting_content}}')) {
       ref.read(toastProvider.notifier).show(
-            '模板必须包含 {{meeting_content}} 占位符（逐字稿注入点）',
+            '模板需包含 {{meeting_content}}',
             tone: ToastTone.warning,
           );
       return;
@@ -90,7 +90,7 @@ class _SummaryPromptEditPageState extends ConsumerState<SummaryPromptEditPage> {
     );
     if (!mounted) return;
     ref.read(toastProvider.notifier).show(
-          '「${result.name}」已保存并设为下次总结使用',
+          '已保存：${result.name}',
           tone: ToastTone.success,
         );
     context.pop();

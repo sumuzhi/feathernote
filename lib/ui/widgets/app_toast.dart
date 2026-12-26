@@ -96,10 +96,13 @@ Widget toastTextEnvironment({required Widget child}) => DefaultTextStyle(
   child: child,
 );
 
-/// 普通提示条（统一浅橙样式）。
+/// 普通提示条（统一浅橙样式；小字号、单行、紧凑高度）。
 ///
-/// [onClose] 非 null 时右侧显示 × 关闭按钮（用户要求：toast 会挡住顶部操作，
-/// 必须可手动关闭）。
+/// 用户要求（2026-12-26）：
+/// - 所有 toast 文案缩小、精简、**一行展示**（超长省略）；
+/// - 报错（[ToastTone.warning]）**不再展示前置图标**，只保留文字与右侧 ×。
+///
+/// [onClose] 非 null 时右侧显示 × 关闭按钮。
 class AppToast extends StatelessWidget {
   /// 构造提示条。
   const AppToast({super.key, required this.message, this.onClose});
@@ -112,46 +115,49 @@ class AppToast extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final IconData icon = switch (message.tone) {
+    final bool isWarning = message.tone == ToastTone.warning;
+    final IconData? icon = switch (message.tone) {
       ToastTone.info => Icons.info_outline_rounded,
-      ToastTone.warning => Icons.wifi_off_rounded,
+      ToastTone.warning => null, // 报错不展示前置图标
       ToastTone.success => Icons.check_circle_outline_rounded,
     };
     return toastTextEnvironment(
       child: Container(
-        height: 59,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        constraints: const BoxConstraints(minHeight: 40),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: appToastDecoration(),
         child: Row(
           children: <Widget>[
-            SizedBox(
-              width: 34,
-              height: 34,
-              child: Icon(icon, size: 21, color: AppColors.orange),
-            ),
-            const SizedBox(width: 10),
+            if (icon != null) ...<Widget>[
+              SizedBox(
+                width: 20,
+                height: 20,
+                child: Icon(icon, size: 16, color: AppColors.orange),
+              ),
+              const SizedBox(width: 7),
+            ],
             Expanded(
               child: Text(
                 message.text,
-                style: AppTextStyles.body15.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
+                style: AppTextStyles.meta.copyWith(
+                  fontWeight: FontWeight.w500,
+                  color: isWarning ? AppColors.ink : AppColors.body,
                 ),
-                maxLines: 2,
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
             if (onClose != null) ...<Widget>[
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: onClose,
                 child: const SizedBox(
-                  width: 28,
-                  height: 28,
+                  width: 24,
+                  height: 24,
                   child: Icon(
                     Icons.close_rounded,
-                    size: 18,
+                    size: 16,
                     color: AppColors.muted,
                   ),
                 ),
@@ -164,7 +170,9 @@ class AppToast extends StatelessWidget {
   }
 }
 
-/// 断线重连提示条（统一浅橙样式 + 右侧重试按钮）。
+/// 断线重连提示条（统一浅橙样式 + 右侧重试按钮；单行紧凑）。
+///
+/// 文案合并为一行（`标题 · 副文案`），不展示前置图标（告警类），字号更小。
 class AppActionToast extends StatelessWidget {
   /// 构造重连提示条。
   const AppActionToast({
@@ -178,7 +186,7 @@ class AppActionToast extends StatelessWidget {
   /// 主文案。
   final String title;
 
-  /// 副文案。
+  /// 副文案（与主文案同行展示）。
   final String subtitle;
 
   /// 右侧按钮文案。
@@ -191,64 +199,35 @@ class AppActionToast extends StatelessWidget {
   Widget build(BuildContext context) {
     return toastTextEnvironment(
       child: Container(
-        height: 59,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        constraints: const BoxConstraints(minHeight: 40),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: appToastDecoration(),
         child: Row(
           children: <Widget>[
-            const SizedBox(
-              width: 34,
-              height: 34,
-              child: Icon(
-                Icons.wifi_off_rounded,
-                size: 22,
-                color: AppColors.orange,
-              ),
-            ),
-            const SizedBox(width: 10),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: <Widget>[
-                  Flexible(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.settingTitle.copyWith(
-                        color: AppColors.orange,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Flexible(
-                    child: Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.metaSmall.copyWith(
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ),
-                ],
+              child: Text(
+                subtitle.isEmpty ? title : '$title · $subtitle',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.meta.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.orange,
+                ),
               ),
             ),
             const SizedBox(width: 8),
             SizedBox(
-              height: 32,
+              height: 26,
               child: TextButton(
                 onPressed: onAction,
                 style: TextButton.styleFrom(
                   backgroundColor: AppColors.orange,
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(8),
                   ),
-                  minimumSize: const Size(56, 32),
+                  minimumSize: const Size(44, 26),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
                 child: Text(

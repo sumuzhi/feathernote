@@ -56,6 +56,7 @@ class MeetingDao extends DatabaseAccessor<AppDatabase> with _$MeetingDaoMixin {
     String id, {
     required String? minutesMd,
     required String? minutesPrompt,
+    required String? minutesModel,
     required String status,
     required int minutesPartial,
     required String? minutesError,
@@ -64,6 +65,7 @@ class MeetingDao extends DatabaseAccessor<AppDatabase> with _$MeetingDaoMixin {
         MeetingsCompanion(
           minutesMd: Value<String?>(minutesMd),
           minutesPrompt: Value<String?>(minutesPrompt),
+          minutesModel: Value<String?>(minutesModel),
           status: Value<String>(status),
           minutesPartial: Value<int>(minutesPartial),
           minutesError: Value<String?>(minutesError),

@@ -12,7 +12,10 @@ import 'package:go_router/go_router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../backend/backend_api.dart' show HealthStatus;
+import '../../backend/engine/bailian/model_catalog.dart';
+import '../../backend/services/llm_model_store.dart';
 import '../../backend/services/summary_prompts.dart' show loadSelectedPrompt;
+import '../../core/config/app_config.dart';
 import '../../core/update/app_update.dart';
 import '../../domain/meeting.dart';
 import '../providers/app_providers.dart';
@@ -20,6 +23,7 @@ import '../screens/profile_screen.dart';
 import '../utils/export_destination.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/export_destination_sheet.dart';
+import '../widgets/llm_model_sheet.dart';
 import '../widgets/update_dialog.dart';
 
 /// 设置页。
@@ -34,6 +38,8 @@ class ProfilePage extends ConsumerStatefulWidget {
 class _ProfilePageState extends ConsumerState<ProfilePage> {
   bool _diarization = true;
   String? _summaryPromptName;
+  /// 当前选中的纪要模型（本地持久化；null = 尚未读取/未选择 → 用配置默认）。
+  String? _llmModel;
   ExportDestination _destination = ExportDestination.appDownload;
   bool _checkingUpdate = false;
 
@@ -50,6 +56,36 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     _loadDestination();
     _loadPackageVersion();
     _loadSummaryPromptName();
+    _loadLlmModel();
+  }
+
+  /// 读取本地持久化的纪要模型选择（未选择时保持 null，回落配置默认）。
+  Future<void> _loadLlmModel() async {
+    final String? saved = await loadSelectedLlmModel();
+    if (!mounted || saved == null) return;
+    setState(() => _llmModel = saved);
+  }
+
+  /// 弹出百炼模型列表并切换纪要模型（下一次生成生效）。
+  Future<void> _pickLlmModel() async {
+    final AppConfig cfg = ref.read(appConfigProvider);
+    final String current = _llmModel ?? cfg.llmModel;
+    final String? picked = await showLlmModelSheet(
+      context,
+      catalog: LlmModelCatalog(cfg),
+      currentModel: current,
+    );
+    if (picked == null || !mounted) return;
+    try {
+      await saveSelectedLlmModel(picked);
+    } catch (_) {
+      if (!mounted) return;
+      ref.read(toastProvider.notifier).show('保存失败，请重试', tone: ToastTone.warning);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _llmModel = picked);
+    _toast('已切换模型：$picked');
   }
 
   /// 当前选中的总结 Prompt 名（进页与从「总结风格」页返回后刷新）。
@@ -115,9 +151,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             ProfileSettingView(
               icon: Icons.auto_awesome_rounded,
               title: '纪要模型',
-              subtitle: '摘要策略 · ${config.summaryStrategy}',
+              subtitle: '点击切换 · 下次生成生效',
               value: config.llmModel,
-              onTap: () => _toast('纪要模型：${config.llmModel}'),
+              onTap: _pickLlmModel,
             ),
             ProfileSettingView(
               icon: Icons.translate_rounded,
@@ -166,13 +202,6 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         ProfileSectionView(
           title: '运行参数',
           rows: <ProfileSettingView>[
-            ProfileSettingView(
-              icon: Icons.memory_rounded,
-              title: '转写引擎',
-              subtitle: health?.message ?? '本地进程内后端',
-              value: health?.engineName ?? '装配中…',
-              onTap: () => _toast('引擎：${health?.engineName ?? '—'}'),
-            ),
             ProfileSettingView(
               icon: Icons.layers_rounded,
               title: '版本',
@@ -238,7 +267,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       if (!mounted) return;
       ref
           .read(toastProvider.notifier)
-          .show('检查更新失败：请检查网络后重试', tone: ToastTone.warning);
+          .show('检查更新失败，请重试', tone: ToastTone.warning);
     } finally {
       if (mounted) setState(() => _checkingUpdate = false);
     }
@@ -264,7 +293,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         ? '中英文自动'
         : (zh ? '中文' : (en ? '英文' : '自动识别'));
     return AppConfigView(
-      llmModel: config.llmModel,
+      llmModel: _llmModel ?? config.llmModel,
       realtimeModel: config.realtimeModel,
       filetransModel: config.filetransModel,
       summaryStrategy: config.summaryStrategy,

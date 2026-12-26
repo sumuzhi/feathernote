@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../backend/services/llm_model_store.dart';
 import '../../backend/services/transcription_service.dart';
 import '../../core/error/app_error.dart';
 import '../../core/error/finalize_error_text.dart';
@@ -58,9 +59,16 @@ class _MeetingPageState extends ConsumerState<MeetingPage> {
   bool _retryingFinalize = false;
   bool _regeneratingFinalize = false;
 
+  /// 当前选中的纪要模型（生成中标签展示用；已生成纪要按库中 minutes_model 展示）。
+  String _currentModel = 'qwen3.7-plus';
+
   @override
   void initState() {
     super.initState();
+    _currentModel = ref.read(appConfigProvider).llmModel;
+    unawaited(loadSelectedLlmModel().then((String? saved) {
+      if (saved != null && mounted) setState(() => _currentModel = saved);
+    }));
     unawaited(_load());
   }
 
@@ -149,7 +157,7 @@ class _MeetingPageState extends ConsumerState<MeetingPage> {
     }
     ref
         .read(toastProvider.notifier)
-        .show('未获取到逐字稿，暂无法生成纪要', tone: ToastTone.warning);
+        .show('暂无逐字稿，无法生成纪要', tone: ToastTone.warning);
   }
 
   /// 终稿进度事件：只处理本会议的 done / failed。
@@ -331,7 +339,7 @@ class _MeetingPageState extends ConsumerState<MeetingPage> {
     if (!mounted) return;
     ref
         .read(toastProvider.notifier)
-        .show('纪要已复制，可直接分享', tone: ToastTone.success);
+        .show('纪要已复制', tone: ToastTone.success);
   }
 
   Future<void> _export() async {
@@ -439,7 +447,7 @@ class _MeetingPageState extends ConsumerState<MeetingPage> {
         : (meeting.minutesMd ?? '');
     if (raw.trim().isEmpty) {
       return _generating
-          ? Outline.generating()
+          ? Outline.generating(modelTag: _modelTagOf(meeting))
           : Outline.empty(
               error: _error,
               onRetry: _error == null ? null : () => _generate(force: true),
@@ -465,7 +473,9 @@ class _MeetingPageState extends ConsumerState<MeetingPage> {
         // 用户要求：「AI 结构化纪要」改为「AI 纪要」，且移除「内容较长」标签
         // （仅保留 LLM/模型标签）。
         title: '✦ AI 纪要',
-        modelTag: meeting.minutesPartial ? '生成中断' : 'qwen3.7-plus',
+        // MODEL-TAG：每场纪要展示各自生成时所用的模型（落库 minutes_model；
+        // 旧数据为空 → 回落历史默认模型；残篇标注「中断」）。
+        modelTag: _modelTagOf(meeting),
         // PROMPT-TAG：标明该纪要由哪个总结 Prompt 生成（生成落盘时写入；
         // 旧数据/旧版本生成的为空 → 不展示）。
         promptTag: meeting.minutesPrompt,
@@ -487,6 +497,19 @@ class _MeetingPageState extends ConsumerState<MeetingPage> {
       chars: chars,
     );
   }
+
+  /// 纪要卡片的模型标签。
+  String _modelTagOf(Meeting meeting) {
+    if (_generating) return _currentModel;
+    final String? stored = meeting.minutesModel;
+    final String model = (stored != null && stored.trim().isNotEmpty)
+        ? stored.trim()
+        : _kLegacyLlmModel;
+    return meeting.minutesPartial ? '$model · 生成中断' : model;
+  }
+
+  /// 旧数据（未记录模型字段）按历史默认模型展示。
+  static const String _kLegacyLlmModel = 'qwen3.7-plus';
 
   static const int _maxItemsPerSection = 3;
 
@@ -514,13 +537,13 @@ class Outline {
     chars: 0,
   );
 
-  /// 生成中。
-  factory Outline.generating() => const Outline(
+  /// 生成中（[modelTag] = 当前所选模型，切换后立即反映）。
+  factory Outline.generating({String modelTag = 'qwen3.7-plus'}) => Outline(
     view: MinutesView(
       title: '✦ AI 纪要',
-      modelTag: 'qwen3.7-plus',
+      modelTag: modelTag,
       abstractText: '正在根据逐字稿生成结构化纪要，请稍候…',
-      sections: <MinutesSectionView>[],
+      sections: const <MinutesSectionView>[],
       transcriptChars: '…',
     ),
     chars: 0,

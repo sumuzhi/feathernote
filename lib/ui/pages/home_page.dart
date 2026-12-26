@@ -86,7 +86,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     if (failure != null) {
       logWarn('record', '结束并生成失败：$failure');
       ref.read(toastProvider.notifier).show(
-            '结束并生成失败，请到历史页查看',
+            '结束失败，请到历史页查看',
             tone: ToastTone.warning,
           );
       return;
@@ -100,7 +100,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     }
     // 兜底：理论上录音中必有 meetingId；为空时提示 + 停首页，绝不卡在 loading。
     ref.read(toastProvider.notifier).show(
-          '本次录音未生成会议记录，请到历史页查看',
+          '未生成记录，请到历史页查看',
           tone: ToastTone.warning,
         );
     context.go('/history');

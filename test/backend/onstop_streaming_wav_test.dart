@@ -66,6 +66,7 @@ class _Repo implements MeetingRepository {
     String id, {
     String? minutesMd,
       String? minutesPrompt,
+      String? minutesModel,
     MeetingStatus? status,
     bool? minutesPartial,
     String? minutesError,

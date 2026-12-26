@@ -56,7 +56,7 @@ class _SummaryPromptPageState extends ConsumerState<SummaryPromptPage> {
     if (!mounted) return;
     setState(() => _store = next);
     ref.read(toastProvider.notifier).show(
-          '「${prompt.name}」已选择，下次总结时生效',
+          '已选择：${prompt.name}',
           tone: ToastTone.success,
         );
   }
@@ -127,7 +127,7 @@ class _SummaryPromptPageState extends ConsumerState<SummaryPromptPage> {
     if (!mounted) return;
     setState(() => _store = next);
     ref.read(toastProvider.notifier).show(
-          '「${prompt.name}」已删除',
+          '已删除：${prompt.name}',
           tone: ToastTone.info,
         );
   }

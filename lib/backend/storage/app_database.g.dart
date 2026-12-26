@@ -119,6 +119,17 @@ class $MeetingsTable extends Meetings
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _minutesModelMeta = const VerificationMeta(
+    'minutesModel',
+  );
+  @override
+  late final GeneratedColumn<String> minutesModel = GeneratedColumn<String>(
+    'minutes_model',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _statusMeta = const VerificationMeta('status');
   @override
   late final GeneratedColumn<String> status = GeneratedColumn<String>(
@@ -277,6 +288,7 @@ class $MeetingsTable extends Meetings
     minutesPartial,
     minutesError,
     minutesPrompt,
+    minutesModel,
     status,
     source,
     finalizeStatus,
@@ -375,6 +387,15 @@ class $MeetingsTable extends Meetings
         minutesPrompt.isAcceptableOrUnknown(
           data['minutes_prompt']!,
           _minutesPromptMeta,
+        ),
+      );
+    }
+    if (data.containsKey('minutes_model')) {
+      context.handle(
+        _minutesModelMeta,
+        minutesModel.isAcceptableOrUnknown(
+          data['minutes_model']!,
+          _minutesModelMeta,
         ),
       );
     }
@@ -529,6 +550,10 @@ class $MeetingsTable extends Meetings
         DriftSqlType.string,
         data['${effectivePrefix}minutes_prompt'],
       ),
+      minutesModel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}minutes_model'],
+      ),
       status: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}status'],
@@ -621,6 +646,9 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
   /// 生成该纪要所用的总结 Prompt 名（PROMPT-TAG；生成落盘时写入）。
   final String? minutesPrompt;
 
+  /// 生成该纪要所用的 LLM 模型 id（MODEL-TAG；生成落盘时写入）。
+  final String? minutesModel;
+
   /// 状态：`recording` / `stopped` / `minutes_ready`。
   final String status;
 
@@ -671,6 +699,7 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
     required this.minutesPartial,
     this.minutesError,
     this.minutesPrompt,
+    this.minutesModel,
     required this.status,
     required this.source,
     required this.finalizeStatus,
@@ -703,6 +732,9 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
     }
     if (!nullToAbsent || minutesPrompt != null) {
       map['minutes_prompt'] = Variable<String>(minutesPrompt);
+    }
+    if (!nullToAbsent || minutesModel != null) {
+      map['minutes_model'] = Variable<String>(minutesModel);
     }
     map['status'] = Variable<String>(status);
     map['source'] = Variable<String>(source);
@@ -750,6 +782,9 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
       minutesPrompt: minutesPrompt == null && nullToAbsent
           ? const Value.absent()
           : Value(minutesPrompt),
+      minutesModel: minutesModel == null && nullToAbsent
+          ? const Value.absent()
+          : Value(minutesModel),
       status: Value(status),
       source: Value(source),
       finalizeStatus: Value(finalizeStatus),
@@ -794,6 +829,7 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
       minutesPartial: serializer.fromJson<int>(json['minutesPartial']),
       minutesError: serializer.fromJson<String?>(json['minutesError']),
       minutesPrompt: serializer.fromJson<String?>(json['minutesPrompt']),
+      minutesModel: serializer.fromJson<String?>(json['minutesModel']),
       status: serializer.fromJson<String>(json['status']),
       source: serializer.fromJson<String>(json['source']),
       finalizeStatus: serializer.fromJson<String>(json['finalizeStatus']),
@@ -823,6 +859,7 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
       'minutesPartial': serializer.toJson<int>(minutesPartial),
       'minutesError': serializer.toJson<String?>(minutesError),
       'minutesPrompt': serializer.toJson<String?>(minutesPrompt),
+      'minutesModel': serializer.toJson<String?>(minutesModel),
       'status': serializer.toJson<String>(status),
       'source': serializer.toJson<String>(source),
       'finalizeStatus': serializer.toJson<String>(finalizeStatus),
@@ -850,6 +887,7 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
     int? minutesPartial,
     Value<String?> minutesError = const Value.absent(),
     Value<String?> minutesPrompt = const Value.absent(),
+    Value<String?> minutesModel = const Value.absent(),
     String? status,
     String? source,
     String? finalizeStatus,
@@ -876,6 +914,7 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
     minutesPrompt: minutesPrompt.present
         ? minutesPrompt.value
         : this.minutesPrompt,
+    minutesModel: minutesModel.present ? minutesModel.value : this.minutesModel,
     status: status ?? this.status,
     source: source ?? this.source,
     finalizeStatus: finalizeStatus ?? this.finalizeStatus,
@@ -918,6 +957,9 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
       minutesPrompt: data.minutesPrompt.present
           ? data.minutesPrompt.value
           : this.minutesPrompt,
+      minutesModel: data.minutesModel.present
+          ? data.minutesModel.value
+          : this.minutesModel,
       status: data.status.present ? data.status.value : this.status,
       source: data.source.present ? data.source.value : this.source,
       finalizeStatus: data.finalizeStatus.present
@@ -967,6 +1009,7 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
           ..write('minutesPartial: $minutesPartial, ')
           ..write('minutesError: $minutesError, ')
           ..write('minutesPrompt: $minutesPrompt, ')
+          ..write('minutesModel: $minutesModel, ')
           ..write('status: $status, ')
           ..write('source: $source, ')
           ..write('finalizeStatus: $finalizeStatus, ')
@@ -996,6 +1039,7 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
     minutesPartial,
     minutesError,
     minutesPrompt,
+    minutesModel,
     status,
     source,
     finalizeStatus,
@@ -1024,6 +1068,7 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
           other.minutesPartial == this.minutesPartial &&
           other.minutesError == this.minutesError &&
           other.minutesPrompt == this.minutesPrompt &&
+          other.minutesModel == this.minutesModel &&
           other.status == this.status &&
           other.source == this.source &&
           other.finalizeStatus == this.finalizeStatus &&
@@ -1050,6 +1095,7 @@ class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
   final Value<int> minutesPartial;
   final Value<String?> minutesError;
   final Value<String?> minutesPrompt;
+  final Value<String?> minutesModel;
   final Value<String> status;
   final Value<String> source;
   final Value<String> finalizeStatus;
@@ -1075,6 +1121,7 @@ class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
     this.minutesPartial = const Value.absent(),
     this.minutesError = const Value.absent(),
     this.minutesPrompt = const Value.absent(),
+    this.minutesModel = const Value.absent(),
     this.status = const Value.absent(),
     this.source = const Value.absent(),
     this.finalizeStatus = const Value.absent(),
@@ -1101,6 +1148,7 @@ class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
     this.minutesPartial = const Value.absent(),
     this.minutesError = const Value.absent(),
     this.minutesPrompt = const Value.absent(),
+    this.minutesModel = const Value.absent(),
     this.status = const Value.absent(),
     this.source = const Value.absent(),
     this.finalizeStatus = const Value.absent(),
@@ -1129,6 +1177,7 @@ class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
     Expression<int>? minutesPartial,
     Expression<String>? minutesError,
     Expression<String>? minutesPrompt,
+    Expression<String>? minutesModel,
     Expression<String>? status,
     Expression<String>? source,
     Expression<String>? finalizeStatus,
@@ -1155,6 +1204,7 @@ class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
       if (minutesPartial != null) 'minutes_partial': minutesPartial,
       if (minutesError != null) 'minutes_error': minutesError,
       if (minutesPrompt != null) 'minutes_prompt': minutesPrompt,
+      if (minutesModel != null) 'minutes_model': minutesModel,
       if (status != null) 'status': status,
       if (source != null) 'source': source,
       if (finalizeStatus != null) 'finalize_status': finalizeStatus,
@@ -1183,6 +1233,7 @@ class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
     Value<int>? minutesPartial,
     Value<String?>? minutesError,
     Value<String?>? minutesPrompt,
+    Value<String?>? minutesModel,
     Value<String>? status,
     Value<String>? source,
     Value<String>? finalizeStatus,
@@ -1209,6 +1260,7 @@ class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
       minutesPartial: minutesPartial ?? this.minutesPartial,
       minutesError: minutesError ?? this.minutesError,
       minutesPrompt: minutesPrompt ?? this.minutesPrompt,
+      minutesModel: minutesModel ?? this.minutesModel,
       status: status ?? this.status,
       source: source ?? this.source,
       finalizeStatus: finalizeStatus ?? this.finalizeStatus,
@@ -1258,6 +1310,9 @@ class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
     }
     if (minutesPrompt.present) {
       map['minutes_prompt'] = Variable<String>(minutesPrompt.value);
+    }
+    if (minutesModel.present) {
+      map['minutes_model'] = Variable<String>(minutesModel.value);
     }
     if (status.present) {
       map['status'] = Variable<String>(status.value);
@@ -1317,6 +1372,7 @@ class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
           ..write('minutesPartial: $minutesPartial, ')
           ..write('minutesError: $minutesError, ')
           ..write('minutesPrompt: $minutesPrompt, ')
+          ..write('minutesModel: $minutesModel, ')
           ..write('status: $status, ')
           ..write('source: $source, ')
           ..write('finalizeStatus: $finalizeStatus, ')
@@ -2733,6 +2789,7 @@ typedef $$MeetingsTableCreateCompanionBuilder = MeetingsCompanion Function({
   Value<int> minutesPartial,
   Value<String?> minutesError,
   Value<String?> minutesPrompt,
+  Value<String?> minutesModel,
   Value<String> status,
   Value<String> source,
   Value<String> finalizeStatus,
@@ -2759,6 +2816,7 @@ typedef $$MeetingsTableUpdateCompanionBuilder = MeetingsCompanion Function({
   Value<int> minutesPartial,
   Value<String?> minutesError,
   Value<String?> minutesPrompt,
+  Value<String?> minutesModel,
   Value<String> status,
   Value<String> source,
   Value<String> finalizeStatus,
@@ -2896,6 +2954,11 @@ class $$MeetingsTableFilterComposer
 
   ColumnFilters<String> get minutesPrompt => $composableBuilder(
     column: $table.minutesPrompt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get minutesModel => $composableBuilder(
+    column: $table.minutesModel,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3099,6 +3162,11 @@ class $$MeetingsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get minutesModel => $composableBuilder(
+    column: $table.minutesModel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get status => $composableBuilder(
     column: $table.status,
     builder: (column) => ColumnOrderings(column),
@@ -3213,6 +3281,11 @@ class $$MeetingsTableAnnotationComposer
 
   GeneratedColumn<String> get minutesPrompt => $composableBuilder(
     column: $table.minutesPrompt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get minutesModel => $composableBuilder(
+    column: $table.minutesModel,
     builder: (column) => column,
   );
 
@@ -3394,6 +3467,7 @@ class $$MeetingsTableTableManager
                 Value<int> minutesPartial = const Value.absent(),
                 Value<String?> minutesError = const Value.absent(),
                 Value<String?> minutesPrompt = const Value.absent(),
+                Value<String?> minutesModel = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 Value<String> source = const Value.absent(),
                 Value<String> finalizeStatus = const Value.absent(),
@@ -3419,6 +3493,7 @@ class $$MeetingsTableTableManager
                 minutesPartial: minutesPartial,
                 minutesError: minutesError,
                 minutesPrompt: minutesPrompt,
+                minutesModel: minutesModel,
                 status: status,
                 source: source,
                 finalizeStatus: finalizeStatus,
@@ -3446,6 +3521,7 @@ class $$MeetingsTableTableManager
                 Value<int> minutesPartial = const Value.absent(),
                 Value<String?> minutesError = const Value.absent(),
                 Value<String?> minutesPrompt = const Value.absent(),
+                Value<String?> minutesModel = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 Value<String> source = const Value.absent(),
                 Value<String> finalizeStatus = const Value.absent(),
@@ -3471,6 +3547,7 @@ class $$MeetingsTableTableManager
                 minutesPartial: minutesPartial,
                 minutesError: minutesError,
                 minutesPrompt: minutesPrompt,
+                minutesModel: minutesModel,
                 status: status,
                 source: source,
                 finalizeStatus: finalizeStatus,

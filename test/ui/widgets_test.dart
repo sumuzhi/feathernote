@@ -515,7 +515,8 @@ void main() {
           scroll: false,
         ),
       );
-      expect(find.text('正在本地缓存音频，恢复后自动续传'), findsOneWidget);
+      // 单行紧凑：标题与副文案合并为一条 Text 展示。
+      expect(find.textContaining('正在本地缓存音频，恢复后自动续传'), findsOneWidget);
       await tester.tap(find.text('重试'));
       expect(retried, isTrue);
     });

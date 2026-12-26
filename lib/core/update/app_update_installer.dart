@@ -7,6 +7,7 @@
 /// 保证「更新」入口永远能把用户带向新版，绝不卡死。
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -16,6 +17,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../log/log.dart';
 import 'app_update.dart';
 
 /// 原生 APK 安装通道名（与 android 侧 [ApkInstallerPlugin] 保持一致）。
@@ -23,6 +25,32 @@ const String _kApkInstallerChannel = 'com.feathernote.app/apk_installer';
 
 /// 本地落盘的更新包文件名（位于应用私有 files/updates/，FileProvider 授权范围内）。
 const String _kUpdateApkName = 'feathernote-update.apk';
+
+/// 缓存最小合理体积（低于此值视为下载残缺，不可复用）。
+const int _kMinApkBytes = 1024 * 1024;
+
+/// 判断本地已缓存的 APK 是否可直接复用（对应同一远端版本、文件完整）。
+///
+/// 判定：元数据 versionCode / downloadUrl 与当前远端一致，且文件大小与
+/// 下载完成时写入的 size 一致并大于 1MB（残缺包不复用）。
+bool isCachedUpdateApkValid({
+  required File apkFile,
+  required File metaFile,
+  required RemoteVersion remote,
+}) {
+  try {
+    if (!apkFile.existsSync() || !metaFile.existsSync()) return false;
+    final int size = apkFile.lengthSync();
+    if (size < _kMinApkBytes) return false;
+    final dynamic decoded = jsonDecode(metaFile.readAsStringSync());
+    if (decoded is! Map<String, dynamic>) return false;
+    return decoded['versionCode'] == remote.versionCode &&
+        decoded['downloadUrl'] == remote.downloadUrl &&
+        decoded['size'] == size;
+  } catch (_) {
+    return false;
+  }
+}
 
 /// 在 App 内下载 [remote] 指向的 APK 并调起安装。
 ///
@@ -42,7 +70,23 @@ Future<void> downloadAndInstallUpdate(BuildContext context, RemoteVersion remote
   final Directory updatesDir = Directory(p.join(supportDir.path, 'updates'));
   if (!updatesDir.existsSync()) updatesDir.createSync(recursive: true);
   final File apkFile = File(p.join(updatesDir.path, _kUpdateApkName));
+  final File metaFile = File('${apkFile.path}.json');
+
+  // 命中上一次已下载完成的缓存（同一远端版本且文件完整）→ 直接安装，
+  // 不再重复下载。
+  if (isCachedUpdateApkValid(apkFile: apkFile, metaFile: metaFile, remote: remote)) {
+    logInfo('update', '命中已下载的更新包缓存，跳过重复下载', <String, Object?>{
+      'version': remote.version,
+      'versionCode': remote.versionCode,
+      'bytes': apkFile.lengthSync(),
+    });
+    await _installApk(context, apkFile.path, remote);
+    return;
+  }
+
+  // 缓存未命中 / 残缺 / 旧版本包：清掉后重新下载。
   if (apkFile.existsSync()) apkFile.deleteSync();
+  if (metaFile.existsSync()) metaFile.deleteSync();
 
   // 启动下载（不 await —— 进度驱动进度弹窗）。
   final Future<void> downloadFuture = dio
@@ -92,9 +136,23 @@ Future<void> downloadAndInstallUpdate(BuildContext context, RemoteVersion remote
   }
 
   // 文件校验：存在且尺寸合理（< 1MB 视为下载残缺）。
-  if (!apkFile.existsSync() || apkFile.lengthSync() < 1024 * 1024) {
+  if (!apkFile.existsSync() || apkFile.lengthSync() < _kMinApkBytes) {
     _fallbackToBrowser(context, remote);
     return;
+  }
+
+  // 写入缓存元数据：下次进入直接复用本次已下载的包。
+  try {
+    await metaFile.writeAsString(
+      jsonEncode(<String, dynamic>{
+        'versionCode': remote.versionCode,
+        'downloadUrl': remote.downloadUrl,
+        'size': apkFile.lengthSync(),
+      }),
+      flush: true,
+    );
+  } catch (error) {
+    logWarn('update', '写入更新包缓存元数据失败（仅影响下次复用）：$error');
   }
 
   await _installApk(context, apkFile.path, remote);
@@ -112,8 +170,8 @@ Future<void> _installApk(BuildContext context, String apkPath, RemoteVersion rem
       await channel.invokeMethod<void>('requestInstallPermission');
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('请在系统设置中允许「声羽」安装未知应用，然后重新点击更新'),
-          duration: Duration(seconds: 4),
+          content: Text('请允许安装未知应用后重试'),
+          duration: Duration(seconds: 3),
         ));
       }
       return;
@@ -129,7 +187,7 @@ Future<void> _fallbackToBrowser(BuildContext context, RemoteVersion remote) asyn
   if (!context.mounted) return;
   if (context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('无法在应用内完成更新，已改用浏览器下载'),
+      content: Text('已改用浏览器下载更新'),
       duration: Duration(seconds: 3),
     ));
   }

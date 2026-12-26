@@ -27,6 +27,7 @@ class Meeting {
     required this.speakers,
     this.minutesMd,
     this.minutesPrompt,
+    this.minutesModel,
     this.minutesError,
     this.finalizeError,
     this.audioKey,
@@ -60,6 +61,9 @@ class Meeting {
 
   /// 生成该纪要所用的总结 Prompt 名（PROMPT-TAG；生成落盘时写入，可空）。
   final String? minutesPrompt;
+
+  /// 生成该纪要所用的 LLM 模型 id（MODEL-TAG；生成落盘时写入，可空）。
+  final String? minutesModel;
 
   /// 纪要是否为残篇（生成中断落盘）。
   final bool minutesPartial;
@@ -126,6 +130,7 @@ class Meeting {
     int? speakerCount,
     String? minutesMd,
     String? minutesPrompt,
+    String? minutesModel,
     bool? minutesPartial,
     String? minutesError,
     MeetingStatus? status,
@@ -155,6 +160,7 @@ class Meeting {
       speakerCount: speakerCount ?? this.speakerCount,
       minutesMd: minutesMd ?? this.minutesMd,
       minutesPrompt: minutesPrompt ?? this.minutesPrompt,
+      minutesModel: minutesModel ?? this.minutesModel,
       minutesPartial: minutesPartial ?? this.minutesPartial,
       minutesError: minutesError ?? this.minutesError,
       status: status ?? this.status,

@@ -296,7 +296,7 @@ class AudioPlayerController extends Notifier<AudioPlayerState> {
       final String? path = await api.getAudioPath(meetingId);
       if (path == null || path.isEmpty) {
         logWarn('play', '音频未归档，放弃播放', <String, Object?>{'meeting': meetingId});
-        _toast('录音结束后即可回放该片段（音频尚未归档）');
+        _toast('录音结束后可回放');
         return;
       }
 

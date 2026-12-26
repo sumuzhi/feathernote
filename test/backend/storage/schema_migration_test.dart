@@ -121,8 +121,9 @@ void main() {
       expect(meeting.importError, isNull);
       expect(meeting.importTaskId, isNull);
       expect(meeting.importMetaJson, isNull);
-      // v3 新列：旧纪要没有 prompt 记录 → null（不展示 tag）。
+      // v3/v4 新列：旧纪要没有 prompt / model 记录 → null。
       expect(meeting.minutesPrompt, isNull);
+      expect(meeting.minutesModel, isNull);
       // 子表存活（这是本迁移最大的风险点：DROP TABLE 的隐式 DELETE 级联）。
       expect(meeting.segments.length, 2);
       expect(meeting.segments[0].text, '旧库第一句');
@@ -170,7 +171,7 @@ void main() {
       expect(loaded.importStatus, ImportStatus.importPending);
     });
 
-    test('PRAGMA table_info(meetings) 含 4 个新列 + minutes_prompt，schema_meta 升到 3', () async {
+    test('PRAGMA table_info(meetings) 含新列，schema_meta 升到 4', () async {
       buildV1Database();
       final AppDatabase db = AppDatabase.forTesting(NativeDatabase(File(dbPath)));
       addTearDown(db.close);
@@ -187,6 +188,7 @@ void main() {
         'import_task_id',
         'import_meta_json',
         'minutes_prompt',
+        'minutes_model',
       ]));
 
       final List<QueryRow> checkRows =
@@ -194,7 +196,8 @@ void main() {
       expect(checkRows, isEmpty, reason: '迁移后外键必须自洽');
 
       final int? version = await DriftMeetingRepository(db).schemaVersion();
-      expect(version, 3);
+      expect(version, kSchemaVersion);
+      expect(version, 4);
     });
 
     test('v3：updateMinutes 写入 minutes_prompt 并可读回（PROMPT-TAG 回归）', () async {
@@ -206,9 +209,11 @@ void main() {
       await repo.updateMinutes(
         'mtg_v1_old',
         minutesPrompt: '面试复盘',
+        minutesModel: 'qwen3.8-max',
       );
       final Meeting? meeting = await repo.loadMeeting('mtg_v1_old');
       expect(meeting!.minutesPrompt, '面试复盘');
+      expect(meeting.minutesModel, 'qwen3.8-max');
       // 纪要正文不被窄更新破坏。
       expect(meeting.minutesMd, '# v1 纪要');
     });

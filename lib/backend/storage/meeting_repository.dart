@@ -33,6 +33,7 @@ abstract class MeetingRepository {
     String id, {
     String? minutesMd,
     String? minutesPrompt,
+    String? minutesModel,
     MeetingStatus? status,
     bool? minutesPartial,
     String? minutesError,
@@ -114,6 +115,7 @@ class DriftMeetingRepository implements MeetingRepository {
     String id, {
     String? minutesMd,
     String? minutesPrompt,
+    String? minutesModel,
     MeetingStatus? status,
     bool? minutesPartial,
     String? minutesError,
@@ -130,10 +132,12 @@ class DriftMeetingRepository implements MeetingRepository {
     final String? nextError =
         clearMinutesError ? null : (minutesError ?? row.minutesError);
     final String? nextPrompt = minutesPrompt ?? row.minutesPrompt;
+    final String? nextModel = minutesModel ?? row.minutesModel;
     await db.meetingDao.updateMinutes(
       id,
       minutesMd: minutesMd ?? row.minutesMd,
       minutesPrompt: nextPrompt,
+      minutesModel: nextModel,
       status: nextStatus,
       minutesPartial: nextPartial,
       minutesError: nextError,
@@ -231,6 +235,7 @@ class DriftMeetingRepository implements MeetingRepository {
       speakerCount: Value<int>(meeting.speakerCount),
       minutesMd: Value<String?>(meeting.minutesMd),
       minutesPrompt: Value<String?>(meeting.minutesPrompt),
+      minutesModel: Value<String?>(meeting.minutesModel),
       minutesPartial: Value<int>(meeting.minutesPartial ? 1 : 0),
       minutesError: Value<String?>(meeting.minutesError),
       status: Value<String>(meeting.status.value),
@@ -301,6 +306,7 @@ class DriftMeetingRepository implements MeetingRepository {
       speakerCount: row.speakerCount,
       minutesMd: row.minutesMd,
       minutesPrompt: row.minutesPrompt,
+      minutesModel: row.minutesModel,
       minutesPartial: row.minutesPartial != 0,
       minutesError: row.minutesError,
       status: MeetingStatus.fromValue(row.status),

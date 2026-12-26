@@ -92,7 +92,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     final bool isVideo = kImportVideoExt.contains(ext);
     if (!isAudio && !isVideo) {
       ref.read(toastProvider.notifier).show(
-            kVideoLikeExt.contains(ext) ? '暂不支持，请转成 mp4 后重试' : '暂不支持该音频格式',
+            kVideoLikeExt.contains(ext) ? '请转成 mp4 后重试' : '不支持该音频格式',
             tone: ToastTone.warning,
           );
       return;
@@ -101,7 +101,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     final int maxBytes = cfg.importMaxMb * 1024 * 1024;
     if (sizeBytes > maxBytes) {
       ref.read(toastProvider.notifier).show(
-            '单个文件需小于 ${cfg.importMaxMb ~/ 1024}GB，当前文件 ${(sizeBytes / 1024 / 1024 / 1024).toStringAsFixed(1)}GB',
+            '文件需小于 ${cfg.importMaxMb ~/ 1024}GB',
             tone: ToastTone.warning,
           );
       return;

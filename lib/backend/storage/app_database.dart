@@ -73,6 +73,16 @@ class AppDatabase extends _$AppDatabase {
         );
         logInfo('storage', 'schema 迁移完成 v2 → v3（meetings + minutes_prompt 列）');
       }
+      // v3 → v4：meetings 加 `minutes_model` 列（该纪要所用模型 id，可空）。
+      if (from < 4) {
+        for (final String statement in kUpgradeV4Statements) {
+          await customStatement(statement);
+        }
+        await customStatement(
+          "UPDATE schema_meta SET value = '4' WHERE key = '$kSchemaMetaVersionKey'",
+        );
+        logInfo('storage', 'schema 迁移完成 v3 → v4（meetings + minutes_model 列）');
+      }
       if (from > to) {
         logWarn('storage', 'schema 版本回退 from=$from to=$to（拒绝降级，跳过迁移）');
       }

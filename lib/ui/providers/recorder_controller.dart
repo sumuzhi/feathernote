@@ -609,13 +609,13 @@ class RecorderController extends Notifier<RecorderUiState> {
         // （仍返回 meetingId 让 UI 跳详情页），但由详情页保证「逐字稿落库后才生成纪要」
         // （见 MeetingPage._ensureTranscriptThenGenerate），避免空稿被抢跑生成无源摘要。
         ref.read(toastProvider.notifier).show(
-          '收尾仍在后台进行（逐字稿落库中），进入详情页后将自动等待并生成纪要',
+          '收尾中，稍后查看纪要',
           tone: ToastTone.warning,
         );
       } catch (error) {
         logWarn('recorder', '停止流程报错 耗时=${watch.elapsedMilliseconds}ms：$error');
         ref.read(toastProvider.notifier).show(
-          '收尾失败，转写可能不完整：${_readable(error)}',
+          '收尾失败：${_readable(error)}',
           tone: ToastTone.warning,
         );
       }
@@ -759,7 +759,7 @@ class RecorderController extends Notifier<RecorderUiState> {
       }
       logWarn('recorder', '麦克风中断（$reason），尝试第 $_restarts 次自动重启');
       ref.read(toastProvider.notifier).show(
-        userMessage ?? '录音中断（$reason），正在自动恢复…',
+        userMessage ?? '录音中断，正在恢复…',
         tone: ToastTone.warning,
       );
       final MicSource? mic = _mic;
@@ -804,7 +804,7 @@ class RecorderController extends Notifier<RecorderUiState> {
     ref.read(waveformProvider.notifier).reset();
     ref.read(recordingClockProvider.notifier).reset();
     ref.read(toastProvider.notifier).show(
-      '录音已中断并自动收尾（$reason），本次内容已保留，可在历史页查看',
+      '录音中断，内容已保留',
       tone: ToastTone.warning,
     );
   }
@@ -926,7 +926,7 @@ class RecorderController extends Notifier<RecorderUiState> {
         '不再重启，录音继续（内容可能仍无效，请检查麦克风权限或输入源）',
       );
       ref.read(toastProvider.notifier).show(
-        '仍未采集到有效声音，请检查麦克风权限或输入设备',
+        '未采集到声音，请检查麦克风',
         tone: ToastTone.warning,
       );
       return;
