@@ -14,8 +14,12 @@ import '../../core/update/app_update.dart';
 import '../../core/update/app_update_installer.dart';
 
 /// 弹出版本更新提示。返回时用户已做出选择（更新或稍后）。
+///
+/// 仅 [RemoteVersion.forceUpdate] 为 true 才不可关闭；`minVersionCode` 只参与
+/// `needsUpdate` 的「是否需要更新」判定（manifest 默认 `minVersionCode: 1`），
+/// 不能当作强制弹窗条件——否则所有更新都会变成无「稍后」的强弹窗。
 Future<void> showAppUpdateDialog(BuildContext context, RemoteVersion remote) async {
-  final bool force = remote.forceUpdate || remote.minVersionCode > 0;
+  final bool force = remote.forceUpdate;
   await showDialog<void>(
     context: context,
     barrierDismissible: !force,
