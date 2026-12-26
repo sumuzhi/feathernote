@@ -138,6 +138,63 @@ void main() {
       expect(filtered, <String>['qwen3.7-plus', 'qwen3.8-max', 'deepseek-v4.1-flash']);
     });
 
+    test('过滤带日期快照与特殊参数变体，仅保留正常稳定版本', () {
+      final List<String> filtered = filterChatModelIds(<String>[
+        'qwen3.7-plus',
+        'qwen3.7-plus-2026-05-26',
+        'qwen3.8-max',
+        'qwen3.8-max-0902',
+        'qwen-plus',
+        'qwen-plus-2025-04-28',
+        'qwen-plus-latest',
+        'qwen-max',
+        'qwen-max-1201',
+        'qwen3.7-max',
+        'qwen3.7-max-preview',
+        'qwen3.7-flash-2026-07-15',
+        'qwen-flash',
+        'qwen-flash-2025-07-28',
+        'deepseek-v4.1-flash',
+        'deepseek-v4.1-flash-1214',
+        'deepseek-v4-pro',
+        'deepseek-v4-pro-0813',
+        'glm-5.4',
+        'glm-5.2-fast-preview',
+        'kimi-k3',
+        'kimi-k2.7-code',
+        'qwen3.8-omni-flash',
+        'qwen3.5-omni-plus',
+        'qwen-plus-character',
+        'qwen3-coder-flash',
+        'qwen3-vl-plus',
+        'deepseek-r1-distill-llama-70b',
+        'qwen2.5-math-1.5b-instruct',
+        'qwen-long',
+        'qwen-max-longcontext',
+        'qwen-doc-turbo',
+        'tongyi-xiaomi-analysis-flash',
+        'qwen4-35b-a3b',
+        'qwen3.5-395b-a17b',
+        'MiniMax-M2.5',
+      ]);
+      expect(filtered, <String>[
+        'qwen3.7-plus',
+        'qwen3.8-max',
+        'qwen-plus',
+        'qwen-max',
+        'qwen3.7-max',
+        'qwen-flash',
+        'qwen-long',
+        'qwen4-35b-a3b',
+        'qwen3.5-395b-a17b',
+        'deepseek-v4.1-flash',
+        'deepseek-v4-pro',
+        'glm-5.4',
+        'kimi-k3',
+        'MiniMax-M2.5',
+      ]);
+    });
+
     test('异常响应返回空列表', () {
       expect(parseModelIdsFromResponse(null), isEmpty);
       expect(parseModelIdsFromResponse(<String, dynamic>{'data': 'x'}), isEmpty);

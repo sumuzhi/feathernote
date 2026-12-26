@@ -19,6 +19,26 @@ final RegExp _kNonChatPattern = RegExp(
   caseSensitive: false,
 );
 
+/// 带日期的快照版本（命中即排除）。
+///
+/// 兼容端点会同时返回稳定别名（`qwen3.7-plus`）与历史快照
+/// （`qwen3.7-plus-2026-05-26`、`qwen-plus-2025-04-28`、`deepseek-v4.1-flash-1214`、
+/// `qwen-max-1201` 等），快照属于重复/过期版本，只保留稳定别名。
+final RegExp _kDatedVersionPattern = RegExp(
+  r'(-\d{4}-\d{2}-\d{2}|-\d{2}-\d{2}$|-(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$)',
+);
+
+/// 带特殊参数/变体后缀的版本（命中即排除）。
+///
+/// 如 `-latest` / `-preview` / `-character` / `-omni` / `-highspeed` /
+/// `-thinking` / `-code` / `-coder` / `-vl` / `-distill` / `-math` /
+/// `-longcontext` / `-doc-turbo` / `-analysis` 等，均不是通用纪要模型。
+final RegExp _kSpecialVariantPattern = RegExp(
+  r'-(latest|preview|character|omni|highspeed|ultraspeed|thinking|think|code|coder|vl|distill|math|'
+  r'longcontext|doc-turbo|analysis)(-|$)',
+  caseSensitive: false,
+);
+
 /// 过滤出可用于纪要生成的文本对话模型 id。
 List<String> filterChatModelIds(List<String> ids) {
   final Set<String> seen = <String>{};
@@ -27,6 +47,8 @@ List<String> filterChatModelIds(List<String> ids) {
     final String id = raw.trim();
     if (id.isEmpty || id.contains('/')) continue;
     if (_kNonChatPattern.hasMatch(id)) continue;
+    if (_kDatedVersionPattern.hasMatch(id)) continue;
+    if (_kSpecialVariantPattern.hasMatch(id)) continue;
     if (seen.add(id)) result.add(id);
   }
   // 稳定排序：Qwen 文本模型在前（默认推荐），其它厂商保持接口原顺序。
