@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -44,6 +45,13 @@ class SmartMinutesApp extends StatelessWidget {
     return MaterialApp.router(
       title: '声羽 FeatherNote',
       debugShowCheckedModeBanner: false,
+      // 中文系统控件文案（日期范围选择器等 Material 内置控件）。
+      locale: const Locale('zh', 'CN'),
+      supportedLocales: const <Locale>[
+        Locale('zh', 'CN'),
+        Locale('en'),
+      ],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: buildAppTheme(),
       scrollBehavior: buildAppScrollBehavior(),
       routerConfig: appRouter,

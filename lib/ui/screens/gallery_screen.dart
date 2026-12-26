@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/history_filter.dart';
 import '../demo/demo_data.dart';
 import '../providers/app_providers.dart';
 import '../theme/app_theme.dart';
@@ -165,7 +166,6 @@ class GalleryScreenHost extends ConsumerStatefulWidget {
 
 class _GalleryScreenHostState extends ConsumerState<GalleryScreenHost> {
   static const List<String> _modes = <String>['会议', '访谈', '灵感'];
-  static const List<String> _filters = <String>['全部', '今天', '本周', '已总结'];
 
   final ScrollController _liveScroll = ScrollController();
   final TextEditingController _search = TextEditingController();
@@ -175,7 +175,7 @@ class _GalleryScreenHostState extends ConsumerState<GalleryScreenHost> {
   int _recIndex = 0;
   bool _paused = false;
   bool _disconnected = false;
-  int _filterIndex = 0;
+  HistoryFilter _historyFilter = const HistoryFilter();
   int _speakerFilter = 0;
   int _hitIndex = 3;
   bool _hitVisible = true;
@@ -259,13 +259,6 @@ class _GalleryScreenHostState extends ConsumerState<GalleryScreenHost> {
           label: grayLast && i == count ? '说话人 $i · 识别中' : '说话人 $i',
           gray: grayLast && i == count,
         ),
-    ];
-  }
-
-  List<FilterChipView> _filterChips(int selected) {
-    return <FilterChipView>[
-      for (int i = 0; i < _filters.length; i++)
-        FilterChipView(label: _filters[i], selected: i == selected),
     ];
   }
 
@@ -357,10 +350,9 @@ class _GalleryScreenHostState extends ConsumerState<GalleryScreenHost> {
   HistoryScreen _buildS04() {
     return HistoryScreen(
       variant: HistoryVariant.list,
-      filters: _filterChips(_filterIndex),
-      selectedFilter: _filterIndex,
-      onFilterChanged: (int index) => setState(() => _filterIndex = index),
-      onFilterButton: () => _toast('筛选'),
+      filter: _historyFilter,
+      onFilterChanged: (HistoryFilter next) =>
+          setState(() => _historyFilter = next),
       onTabTap: (_) => widget.onExit(),
       onStartRecording: widget.onExit,
       searchController: _search,
@@ -469,10 +461,8 @@ class _GalleryScreenHostState extends ConsumerState<GalleryScreenHost> {
   HistoryScreen _buildS08() {
     return HistoryScreen(
       variant: HistoryVariant.empty,
-      filters: _filterChips(0),
-      selectedFilter: 0,
+      filter: const HistoryFilter(),
       onFilterChanged: (_) {},
-      onFilterButton: () {},
       onTabTap: (_) => widget.onExit(),
       onStartRecording: widget.onExit,
     );
@@ -484,10 +474,9 @@ class _GalleryScreenHostState extends ConsumerState<GalleryScreenHost> {
       subtitle: '共 128 条 · 约 64 小时',
       sortLabel: '最近优先',
       onSort: () => _toast('切换排序'),
-      filters: _filterChips(0),
-      selectedFilter: 0,
-      onFilterChanged: (int index) => setState(() => _filterIndex = index),
-      onFilterButton: () => _toast('筛选'),
+      filter: _historyFilter,
+      onFilterChanged: (HistoryFilter next) =>
+          setState(() => _historyFilter = next),
       onTabTap: (_) => widget.onExit(),
       onStartRecording: widget.onExit,
       searchController: _search,
@@ -507,10 +496,8 @@ class _GalleryScreenHostState extends ConsumerState<GalleryScreenHost> {
     return HistoryScreen(
       variant: HistoryVariant.searchEmpty,
       keyword: '区块链',
-      filters: _filterChips(0),
-      selectedFilter: 0,
-      onFilterChanged: (int index) => setState(() => _filterIndex = index),
-      onFilterButton: () => _toast('筛选'),
+      filter: const HistoryFilter(),
+      onFilterChanged: (_) {},
       onTabTap: (_) => widget.onExit(),
       onStartRecording: widget.onExit,
       searchController: _search,

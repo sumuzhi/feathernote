@@ -70,7 +70,8 @@ class SearchField extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.card,
         borderRadius: BorderRadius.circular(AppRadius.pill),
-        boxShadow: AppShadow.card,
+        // 收起后的缩小输入框去掉阴影（平铺在页面底色上）。
+        boxShadow: compact ? null : AppShadow.card,
         border: focused
             ? Border.all(color: AppColors.orange, width: 2)
             : null,

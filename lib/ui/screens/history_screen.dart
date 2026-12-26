@@ -3,12 +3,13 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../domain/history_filter.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_button.dart';
 import '../widgets/app_tab_bar.dart';
 import '../widgets/empty_state.dart';
-import '../widgets/filter_chips.dart';
 import '../widgets/history_card.dart';
+import '../widgets/history_filter_sheet.dart';
 import '../widgets/progress_pill.dart';
 import '../widgets/search_field.dart';
 import 'screen_frame.dart';
@@ -34,10 +35,8 @@ class HistoryScreen extends StatelessWidget {
   const HistoryScreen({
     super.key,
     required this.variant,
-    required this.filters,
-    required this.selectedFilter,
+    this.filter = const HistoryFilter(),
     required this.onFilterChanged,
-    required this.onFilterButton,
     required this.onTabTap,
     required this.onStartRecording,
     this.searchController,
@@ -45,6 +44,8 @@ class HistoryScreen extends StatelessWidget {
     this.searchHint = '搜索会议标题、纪要或待办…',
     this.onSearchChanged,
     this.onSearchClear,
+    this.searchFocusNode,
+    this.compactSearchFocusNode,
     this.items = const <HistoryItemView>[],
     this.groups = const <HistoryGroupView>[],
     this.subtitle,
@@ -56,23 +57,16 @@ class HistoryScreen extends StatelessWidget {
     this.onSearchAllTime,
     this.selectedTab = 1,
     this.compactHeaderLocked = false,
-    this.compactSearchFocusNode,
   });
 
   /// 变体。
   final HistoryVariant variant;
 
-  /// 过滤 chip。
-  final List<FilterChipView> filters;
+  /// 当前筛选条件（时间范围 / 类型 / 纪要状态 / 时长）。
+  final HistoryFilter filter;
 
-  /// 选中的过滤项。
-  final int selectedFilter;
-
-  /// 切换过滤项。
-  final ValueChanged<int> onFilterChanged;
-
-  /// 点击右上角筛选按钮。
-  final VoidCallback onFilterButton;
+  /// 应用新的筛选条件（筛选弹层点「应用筛选」后回调）。
+  final ValueChanged<HistoryFilter> onFilterChanged;
 
   /// 底部 Tab 点击。
   final ValueChanged<int> onTabTap;
@@ -94,6 +88,12 @@ class HistoryScreen extends StatelessWidget {
 
   /// 清除搜索。
   final VoidCallback? onSearchClear;
+
+  /// 展开态搜索框焦点节点（清空关键词恢复展开态时接管焦点，保持键盘）。
+  final FocusNode? searchFocusNode;
+
+  /// 紧凑搜索框焦点节点（用于判断输入是否来自收起态搜索框）。
+  final FocusNode? compactSearchFocusNode;
 
   /// 列表卡片（变体 list 使用）。
   final List<HistoryItemView> items;
@@ -129,11 +129,12 @@ class HistoryScreen extends StatelessWidget {
   /// 瞬间展开标题/完整搜索框造成闪烁与输入框失焦）。
   final bool compactHeaderLocked;
 
-  /// 紧凑搜索框的焦点节点（用于判断输入是否来自收起态搜索框）。
-  final FocusNode? compactSearchFocusNode;
-
   bool get _isEmpty => variant == HistoryVariant.empty;
   bool get _isSearchEmpty => variant == HistoryVariant.searchEmpty;
+
+  /// 紧凑行高常量：上下各 12 留白 + 高 40 的缩小搜索框 / 筛选菜单按钮。
+  static const double _compactBarHeight = 40;
+  static const double _compactRowExtent = 12 + _compactBarHeight + 12;
 
   static double _measureText(BuildContext context, String text, TextStyle style) {
     // Text 的生效样式 = DefaultTextStyle（Material 下为 bodyMedium，含行高）
@@ -182,7 +183,7 @@ class HistoryScreen extends StatelessWidget {
               ],
             ),
           ),
-          // 用户要求：移除右上角筛选 icon（筛选 chips 仍保留在标题下方）。
+          // 用户要求：移除右上角筛选 icon（筛选收进搜索框右侧菜单）。
           if (showSort && onSort != null) ...<Widget>[
             const SizedBox(width: 12),
             _SortButton(label: sortLabel, onTap: onSort!),
@@ -192,84 +193,61 @@ class HistoryScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildSearchField() {
-    return SearchField(
-      hintText: _isEmpty ? '搜索会议标题或纪要内容…' : searchHint,
-      controller: searchController,
-      enabled: !_isEmpty,
-      focused: _isSearchEmpty,
-      onChanged: onSearchChanged,
-      onClear: _isSearchEmpty ? onSearchClear : null,
-    );
-  }
-
-  Widget _buildChips() {
-    return FilterChipRow(
-      items: filters,
-      onTap: onFilterChanged,
-      enabled: !_isEmpty,
-    );
-  }
-
-  /// 紧凑行高度常量：上下各 12 留白 + 高 40 的筛选下拉 / 缩小搜索框。
-  static const double _compactBarHeight = 40;
-  static const double _compactRowExtent = 12 + _compactBarHeight + 12;
-
-  /// 滚动收起后的缩小搜索框（去掉外层留白，高度/字号/图标同步缩小）。
-  Widget _buildCompactSearchField() {
+  /// 搜索行：输入框 + 右侧筛选菜单按钮（展开态 / 收起态共用，尺寸不同）。
+  Widget _buildSearchRow(BuildContext context, {required bool compact}) {
+    final double barHeight = compact ? _compactBarHeight : AppSpacing.searchBar;
+    final EdgeInsets outerPadding = compact
+        ? const EdgeInsets.fromLTRB(AppSpacing.page, 12, AppSpacing.page, 12)
+        : const EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, 0);
     final bool hasText = searchController?.text.isNotEmpty ?? false;
-    return SearchField(
-      hintText: _isEmpty ? '搜索会议标题或纪要内容…' : searchHint,
-      controller: searchController,
-      focusNode: compactSearchFocusNode,
-      enabled: !_isEmpty,
-      focused: _isSearchEmpty,
-      onChanged: onSearchChanged,
-      // 空结果清空按钮 / 收起态已有输入时展示清除按钮。
-      onClear: (_isSearchEmpty || hasText) ? onSearchClear : null,
-      height: _compactBarHeight,
-      padding: EdgeInsets.zero,
-      compact: true,
-    );
-  }
-
-  /// 展开态筛选控件（输入框 + 一排 chips）。
-  Widget _buildFullControls() {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        _buildSearchField(),
-        _buildChips(),
-      ],
-    );
-  }
-
-  /// 滚动收起后的紧凑行：筛选条件下拉（左）+ 缩小输入框（右）。
-  Widget _buildCompactHeaderRow() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.page,
-        12,
-        AppSpacing.page,
-        12,
-      ),
+      padding: outerPadding,
       child: Row(
         children: <Widget>[
-          _FilterDropdown(
-            filters: filters,
-            selectedIndex: selectedFilter,
-            onChanged: onFilterChanged,
+          Expanded(
+            child: SearchField(
+              hintText: _isEmpty ? '搜索会议标题或纪要内容…' : searchHint,
+              controller: searchController,
+              focusNode: compact ? compactSearchFocusNode : searchFocusNode,
+              enabled: !_isEmpty,
+              focused: _isSearchEmpty,
+              onChanged: onSearchChanged,
+              // 空结果清空按钮 / 收起态已有输入时展示清除按钮。
+              onClear: (_isSearchEmpty || (compact && hasText))
+                  ? onSearchClear
+                  : null,
+              height: barHeight,
+              padding: EdgeInsets.zero,
+              compact: compact,
+            ),
           ),
           const SizedBox(width: 10),
-          Expanded(child: _buildCompactSearchField()),
+          _FilterMenuButton(
+            height: barHeight,
+            compact: compact,
+            enabled: !_isEmpty,
+            activeCount: filter.activeCount,
+            onTap: () async {
+              final HistoryFilter? next =
+                  await showHistoryFilterSheet(context, initial: filter);
+              if (next != null) onFilterChanged(next);
+            },
+          ),
         ],
       ),
     );
   }
 
-  /// 由滚动进度驱动的控件区：展开态（搜索 + chips）渐隐，
-  /// 收起态（筛选下拉 + 缩小搜索框）渐显。
+  /// 展开态搜索行（完整高度 + 阴影）。
+  Widget _buildFullControls(BuildContext context) =>
+      _buildSearchRow(context, compact: false);
+
+  /// 收起态搜索行（缩小输入框 + 右侧筛选菜单，无阴影）。
+  Widget _buildCompactHeaderRow(BuildContext context) =>
+      _buildSearchRow(context, compact: true);
+
+  /// 由滚动进度驱动的控件区：展开态（完整搜索行）渐隐，
+  /// 收起态（缩小搜索框 + 菜单按钮）渐显。
   Widget _buildCollapsingControls(
     BuildContext context,
     double progress,
@@ -293,7 +271,10 @@ class HistoryScreen extends StatelessWidget {
                 right: 0,
                 child: IgnorePointer(
                   ignoring: progress > 0.4,
-                  child: Opacity(opacity: fullOpacity, child: _buildFullControls()),
+                  child: Opacity(
+                    opacity: fullOpacity,
+                    child: _buildFullControls(context),
+                  ),
                 ),
               ),
             if (showCompact)
@@ -305,7 +286,7 @@ class HistoryScreen extends StatelessWidget {
                   ignoring: progress < 0.5,
                   child: Opacity(
                     opacity: compactOpacity,
-                    child: _buildCompactHeaderRow(),
+                    child: _buildCompactHeaderRow(context),
                   ),
                 ),
               ),
@@ -333,8 +314,7 @@ class HistoryScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             _buildTitleBlock(context, showSort: false),
-            _buildSearchField(),
-            _buildChips(),
+            _buildSearchRow(context, compact: false),
             const SizedBox(height: 10),
             Expanded(child: _buildEmptyState(context)),
           ],
@@ -344,7 +324,7 @@ class HistoryScreen extends StatelessWidget {
 
     // 滚动收起动画：
     // - 下滚时标题块随滚动缩小并淡出；
-    // - 到达阈值后控件区吸附置顶，输入框缩小，筛选条件收为左侧下拉选择；
+    // - 到达阈值后搜索行（缩小输入框 + 右侧筛选菜单）吸附置顶；
     // - 上滚反向还原。
     // 搜索无结果也走同一套置顶头部：收起态输入时从有结果切到空结果，
     // 头部与输入框元素不重建，避免整屏结构切换造成闪烁与失焦。
@@ -358,12 +338,8 @@ class HistoryScreen extends StatelessWidget {
         ? (titleColumnHeight > 40 ? titleColumnHeight : 40)
         : titleColumnHeight;
     final double titleExtent = 14 + titleRowHeight;
-    final String sampleChip = filters.isEmpty ? '全部' : filters.first.label;
-    final double chipHeight =
-        _measureText(context, sampleChip, AppTextStyles.chip) + 16;
-    // 展开态控件区：顶部 16 + 搜索框 48 + chips 上间距 15 + chip 高。
-    final double fullControlsExtent =
-        16 + AppSpacing.searchBar + 15 + chipHeight + 1;
+    // 展开态搜索行：顶部 16 + 搜索框 48。
+    const double fullControlsExtent = 16 + AppSpacing.searchBar;
     // 收起态搜索锁定：头部保持紧凑高度，即使滚动回到顶部也不展开。
     final bool lockedCompact = compactHeaderLocked;
     final double headerMaxExtent =
@@ -448,7 +424,7 @@ class HistoryScreen extends StatelessWidget {
     return AppEmptyState(
       icon: Icons.search_off_rounded,
       title: '没有找到「${keyword ?? ''}」相关记录',
-      description: '已搜索 128 条会议标题与纪要正文，换个词再试试',
+      description: '已搜索全部会议标题与纪要正文，换个词或调整筛选再试试',
       gray: true,
       titleSize: 18,
       topPadding: 96,
@@ -479,7 +455,7 @@ class HistoryGroupView {
   final List<HistoryItemView> items;
 }
 
-/// 历史页置顶头部：标题块随滚动缩小淡出，控件区吸附固定并按进度形态切换。
+/// 历史页置顶头部：标题块随滚动缩小淡出，搜索行吸附固定并按进度切换尺寸。
 class _HistoryHeaderDelegate extends SliverPersistentHeaderDelegate {
   _HistoryHeaderDelegate({
     required this.titleChild,
@@ -492,7 +468,7 @@ class _HistoryHeaderDelegate extends SliverPersistentHeaderDelegate {
   /// 标题块（随滚动缩放/淡出）。
   final Widget titleChild;
 
-  /// 控件区构建器（展开：搜索 + chips → 收起：筛选下拉 + 缩小搜索框）。
+  /// 控件区构建器（展开：完整搜索行 → 收起：缩小搜索框 + 菜单按钮）。
   final Widget Function(BuildContext context, double progress, double height)
       controlsBuilder;
 
@@ -569,94 +545,54 @@ class _HistoryHeaderDelegate extends SliverPersistentHeaderDelegate {
       oldDelegate.controlsBuilder != controlsBuilder;
 }
 
-/// 筛选下拉选择（历史页滚动收起后置于输入框左侧）。
-class _FilterDropdown extends StatelessWidget {
-  const _FilterDropdown({
-    required this.filters,
-    required this.selectedIndex,
-    required this.onChanged,
+/// 搜索框右侧的筛选菜单按钮：有筛选条件时高亮橙色。
+class _FilterMenuButton extends StatelessWidget {
+  const _FilterMenuButton({
+    required this.height,
+    required this.compact,
+    required this.enabled,
+    required this.activeCount,
+    required this.onTap,
   });
 
-  final List<FilterChipView> filters;
-  final int selectedIndex;
-  final ValueChanged<int> onChanged;
+  final double height;
+  final bool compact;
+  final bool enabled;
+  final int activeCount;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final bool hasSelection =
-        selectedIndex >= 0 && selectedIndex < filters.length;
-    final String label = hasSelection ? filters[selectedIndex].label : '全部';
-    final Widget pill = Semantics(
-      button: true,
-      label: '筛选条件：$label',
-      child: Container(
-        height: 40,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        decoration: BoxDecoration(
-          color: AppColors.card,
-          borderRadius: BorderRadius.circular(AppRadius.pill),
-          boxShadow: AppShadow.card,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(
-              label,
-              style: AppTextStyles.meta.copyWith(
-                color: AppColors.ink,
-                fontWeight: FontWeight.w600,
+    final bool active = activeCount > 0;
+    return Opacity(
+      opacity: enabled ? 1 : 0.55,
+      child: IgnorePointer(
+        ignoring: !enabled,
+        child: Semantics(
+          button: true,
+          label: active ? '筛选，已选 $activeCount 项' : '筛选',
+          child: GestureDetector(
+            key: const ValueKey<String>('history-filter-menu-button'),
+            onTap: onTap,
+            behavior: HitTestBehavior.opaque,
+            child: Container(
+              width: height,
+              height: height,
+              decoration: BoxDecoration(
+                color: active ? AppColors.orange : AppColors.card,
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                boxShadow: compact ? null : AppShadow.card,
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                Icons.tune_rounded,
+                size: compact ? 18 : 20,
+                color: active ? Colors.white : AppColors.ink,
               ),
             ),
-            const SizedBox(width: 4),
-            const Icon(
-              Icons.expand_more_rounded,
-              size: 16,
-              color: AppColors.muted,
-            ),
-          ],
+          ),
         ),
       ),
-    );
-    if (filters.isEmpty) return pill;
-    return PopupMenuButton<int>(
-      key: const ValueKey<String>('history-filter-dropdown'),
-      tooltip: '',
-      padding: EdgeInsets.zero,
-      position: PopupMenuPosition.under,
-      color: AppColors.card,
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-      ),
-      onSelected: onChanged,
-      itemBuilder: (BuildContext context) => <PopupMenuEntry<int>>[
-        for (int i = 0; i < filters.length; i++)
-          PopupMenuItem<int>(
-            value: i,
-            height: 40,
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    filters[i].label,
-                    style: AppTextStyles.meta.copyWith(
-                      color: i == selectedIndex ? AppColors.orange : AppColors.ink,
-                      fontWeight:
-                          i == selectedIndex ? FontWeight.w600 : FontWeight.w400,
-                    ),
-                  ),
-                ),
-                if (i == selectedIndex)
-                  const Icon(
-                    Icons.check_rounded,
-                    size: 16,
-                    color: AppColors.orange,
-                  ),
-              ],
-            ),
-          ),
-      ],
-      child: pill,
     );
   }
 }

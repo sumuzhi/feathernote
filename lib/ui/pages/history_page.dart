@@ -12,11 +12,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/enums.dart';
+import '../../domain/history_filter.dart';
 import '../../domain/meeting.dart';
 import '../providers/app_providers.dart';
 import '../screens/history_screen.dart';
 import '../utils/formatters.dart';
-import '../widgets/filter_chips.dart';
 import '../widgets/history_card.dart';
 
 /// 历史记录页。
@@ -29,13 +29,13 @@ class HistoryPage extends ConsumerStatefulWidget {
 }
 
 class _HistoryPageState extends ConsumerState<HistoryPage> {
-  static const List<String> _filters = <String>['全部', '今天', '本周', '已总结'];
   static const int _longListThreshold = 12;
 
   final TextEditingController _search = TextEditingController();
   final ScrollController _listScroll = ScrollController();
   final FocusNode _compactSearchFocus = FocusNode();
-  int _filterIndex = 0;
+  final FocusNode _fullSearchFocus = FocusNode();
+  HistoryFilter _filter = const HistoryFilter();
   String _query = '';
 
   /// 收起态搜索锁定：在收起态搜索框输入后保持紧凑头部，避免回到顶部时
@@ -50,7 +50,7 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
     super.initState();
     // 恢复上次的筛选 / 搜索 / 滚动位置（go_router 的 go() 会销毁本页 State）。
     final HistoryUiCache cache = ref.read(historyUiCacheProvider);
-    _filterIndex = cache.filterIndex;
+    _filter = cache.filter;
     _query = cache.query;
     _search.text = cache.query;
     _compactSearchFocus.addListener(_handleCompactSearchFocusChanged);
@@ -67,9 +67,17 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
     if (!mounted) return;
     if (_compactSearchFocus.hasFocus) return;
     if (!_compactHeaderLocked) return;
-    if (_query.trim().isNotEmpty) return;
+    if (_query.isNotEmpty) return;
     if (_listScroll.hasClients) _listScroll.jumpTo(0);
     setState(() => _compactHeaderLocked = false);
+  }
+
+  /// 清空关键词退出搜索态时，把焦点交回展开态搜索框，避免键盘闪退。
+  void _transferFocusToExpandedSearch() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!_fullSearchFocus.hasFocus) _fullSearchFocus.requestFocus();
+    });
   }
 
   /// 数据 / 列表就绪后恢复滚动位置（逐帧重试直到可滚动）。
@@ -96,31 +104,45 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
     });
   }
 
-  /// 搜索输入：收起态搜索时锁定紧凑头部（回到顶部也不展开），避免闪烁。
+  /// 搜索输入：收起态搜索时锁定紧凑头部（回到顶部也不展开），避免闪烁；
+  /// 关键词被删空时立即恢复展开正常模式（焦点交给展开态搜索框保持键盘）。
   void _onSearchChanged(String value) {
-    final bool fromCompact =
-        _compactSearchFocus.hasFocus || _compactHeaderLocked;
+    final bool hadCompactFocus = _compactSearchFocus.hasFocus;
+    if (value.isEmpty && _compactHeaderLocked) {
+      setState(() {
+        _query = '';
+        _compactHeaderLocked = false;
+      });
+      _persistAndResetScroll();
+      if (hadCompactFocus) _transferFocusToExpandedSearch();
+      return;
+    }
+    final bool lockNow =
+        value.isNotEmpty && (hadCompactFocus || _compactHeaderLocked);
     setState(() {
       _query = value;
-      if (fromCompact) _compactHeaderLocked = true;
+      if (lockNow) _compactHeaderLocked = true;
     });
     _persistAndResetScroll();
   }
 
-  /// 清除搜索：保持/恢复输入焦点对应的头部锁定状态，并回到列表顶部。
+  /// 清除搜索：清空关键词并恢复展开正常模式；收起态输入时保持键盘焦点。
   void _onSearchClear() {
+    final bool hadCompactFocus = _compactSearchFocus.hasFocus;
+    final bool wasLocked = _compactHeaderLocked;
     _search.clear();
     setState(() {
       _query = '';
-      if (!_compactSearchFocus.hasFocus) _compactHeaderLocked = false;
+      _compactHeaderLocked = false;
     });
     _persistAndResetScroll();
+    if (wasLocked && hadCompactFocus) _transferFocusToExpandedSearch();
   }
 
   /// 写回缓存并回到顶部（内容已变，原位置无意义）。
   void _persistAndResetScroll() {
     final HistoryUiCache cache = ref.read(historyUiCacheProvider);
-    cache.filterIndex = _filterIndex;
+    cache.filter = _filter;
     cache.query = _query;
     cache.scrollOffset = 0;
     if (_listScroll.hasClients) _listScroll.jumpTo(0);
@@ -136,6 +158,7 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
   void dispose() {
     _compactSearchFocus.removeListener(_handleCompactSearchFocusChanged);
     _compactSearchFocus.dispose();
+    _fullSearchFocus.dispose();
     _listScroll.dispose();
     _search.dispose();
     super.dispose();
@@ -144,21 +167,12 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
   List<MeetingSummary> _filtered(List<MeetingSummary> source, DateTime now) {
     final String query = _query.trim().toLowerCase();
     return source.where((MeetingSummary item) {
-      final bool passFilter = switch (_filterIndex) {
-        1 => _isSameDay(item.createdAt, now),
-        2 => now.difference(item.createdAt).inDays < 7,
-        3 => item.hasMinutes,
-        _ => true,
-      };
-      if (!passFilter) return false;
+      if (!_filter.matches(item, now)) return false;
       if (query.isEmpty) return true;
       return item.title.toLowerCase().contains(query) ||
           item.minutesExcerpt.toLowerCase().contains(query);
     }).toList(growable: false);
   }
-
-  bool _isSameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
 
   @override
   Widget build(BuildContext context) {
@@ -195,14 +209,9 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
 
     return HistoryScreen(
       variant: variant,
-      filters: <FilterChipView>[
-        for (int i = 0; i < _filters.length; i++)
-          FilterChipView(label: _filters[i], selected: i == _filterIndex),
-      ],
-      selectedFilter: _filterIndex,
-      onFilterChanged: (int index) => _setFilterState(() => _filterIndex = index),
-      onFilterButton: () =>
-          _setFilterState(() => _filterIndex = (_filterIndex + 1) % _filters.length),
+      filter: _filter,
+      onFilterChanged: (HistoryFilter next) =>
+          _setFilterState(() => _filter = next),
       onTabTap: (int index) {
         switch (index) {
           case 0:
@@ -216,6 +225,7 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
       onStartRecording: () => context.go('/'),
       searchController: _search,
       scrollController: _listScroll,
+      searchFocusNode: _fullSearchFocus,
       compactHeaderLocked: _compactHeaderLocked,
       compactSearchFocusNode: _compactSearchFocus,
       onSearchChanged: _onSearchChanged,
@@ -230,11 +240,14 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
           : null,
       loadMoreText: '正在加载更多 · 已显示 ${filtered.length} / ${all.length}',
       onClearFilters: () => _setFilterState(() {
-        _filterIndex = 0;
+        _filter = const HistoryFilter();
         _search.clear();
         _query = '';
+        _compactHeaderLocked = false;
       }),
-      onSearchAllTime: () => _setFilterState(() => _filterIndex = 0),
+      onSearchAllTime: () => _setFilterState(
+        () => _filter = _filter.copyWith(timeRange: HistoryTimeRange.all),
+      ),
       selectedTab: 1,
     );
   }

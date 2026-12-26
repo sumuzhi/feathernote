@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../backend/backend_api.dart';
 import '../../backend/di.dart';
 import '../../core/config/app_config.dart';
+import '../../domain/history_filter.dart';
 import '../../domain/meeting.dart';
 import '../widgets/app_toast.dart';
 
@@ -156,13 +157,13 @@ class ToastController extends Notifier<ToastMessage?> {
 final RouteObserver<ModalRoute<void>> routeObserver =
     RouteObserver<ModalRoute<void>>();
 
-/// 历史页 UI 状态缓存（切页保留）：筛选下标 / 搜索词 / 滚动位置。
+/// 历史页 UI 状态缓存（切页保留）：筛选条件 / 搜索词 / 滚动位置。
 ///
 /// 用**可变对象**持有（写入不触发重建）；HistoryPage 在状态变更时写回、
 /// 进入时恢复——go_router 的 `go()` 会销毁页外页面，此缓存兜住这些状态。
 class HistoryUiCache {
-  /// 选中的筛选下标（全部/今天/本周/已总结）。
-  int filterIndex = 0;
+  /// 历史筛选条件（时间范围 / 类型 / 纪要状态 / 时长）。
+  HistoryFilter filter = const HistoryFilter();
 
   /// 搜索词。
   String query = '';

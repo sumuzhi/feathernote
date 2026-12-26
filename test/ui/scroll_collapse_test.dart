@@ -1,10 +1,12 @@
 /// 滚动动效回归：
-/// 1. 历史页下滚：标题块缩小淡出，搜索框 + 时间过滤选择器置顶固定；上滚还原。
+/// 1. 历史页下滚：标题块缩小淡出，搜索框缩小（去掉阴影）+ 筛选菜单按钮固定在右侧；
+///    点击菜单按钮弹出半屏筛选弹层组合筛选；上滚还原。
 /// 2. 纪要页下滚：信息卡元信息隐藏，标题缩小，转写入口收敛为纯图标；上滚还原。
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smart_minutes_flutter/domain/history_filter.dart';
 import 'package:smart_minutes_flutter/ui/screens/history_screen.dart';
 import 'package:smart_minutes_flutter/ui/screens/minutes_screen.dart';
 import 'package:smart_minutes_flutter/ui/theme/app_theme.dart';
@@ -32,6 +34,19 @@ HistoryItemView _item(int i) => HistoryItemView(
   meta: '32 分钟 · 今天 09:12 · 3 人',
 );
 
+/// 取出搜索框外层卡片 Container 的阴影（收起态应为 null）。
+BoxShadow? _searchShadow(WidgetTester tester) {
+  final Iterable<Container> containers = tester.widgetList<Container>(
+    find.descendant(of: find.byType(SearchField), matching: find.byType(Container)),
+  );
+  final BoxDecoration decoration = containers
+      .map((Container c) => c.decoration)
+      .whereType<BoxDecoration>()
+      .firstWhere((BoxDecoration d) => d.color == AppColors.card);
+  final List<BoxShadow>? shadows = decoration.boxShadow;
+  return (shadows == null || shadows.isEmpty) ? null : shadows.first;
+}
+
 MinutesView _minutes() => MinutesView(
   title: '✦ AI 纪要',
   modelTag: 'qwen3.7-plus',
@@ -48,28 +63,21 @@ MinutesView _minutes() => MinutesView(
 );
 
 void main() {
-  testWidgets('历史页：下滚标题缩小淡出，输入框缩小且筛选收为左侧下拉，上滚还原', (
+  testWidgets('历史页：下滚输入框缩小去阴影、右侧菜单弹半屏筛选，上滚还原', (
     WidgetTester tester,
   ) async {
     _setViewport(tester, const Size(390, 844));
     final List<HistoryItemView> items = <HistoryItemView>[
       for (int i = 0; i < 16; i++) _item(i),
     ];
-    int? pickedFilter;
+    HistoryFilter? pickedFilter;
     await tester.pumpWidget(
       MaterialApp(
         theme: buildAppTheme(),
         home: HistoryScreen(
           variant: HistoryVariant.longList,
-          filters: const <FilterChipView>[
-            FilterChipView(label: '全部', selected: true),
-            FilterChipView(label: '今天'),
-            FilterChipView(label: '本周'),
-            FilterChipView(label: '已总结'),
-          ],
-          selectedFilter: 0,
-          onFilterChanged: (int i) => pickedFilter = i,
-          onFilterButton: () {},
+          filter: const HistoryFilter(),
+          onFilterChanged: (HistoryFilter next) => pickedFilter = next,
           onTabTap: (int _) {},
           onStartRecording: () {},
           items: items,
@@ -82,45 +90,74 @@ void main() {
 
     final Finder scrollView = find.byType(CustomScrollView);
     final Finder search = find.byType(SearchField);
-    final Finder chips = find.byType(FilterChipRow);
-    final Finder dropdown =
-        find.byKey(const ValueKey<String>('history-filter-dropdown'));
+    final Finder menu = find.byKey(const ValueKey<String>('history-filter-menu-button'));
     final double searchTopBefore = tester.getTopLeft(search).dy;
-    final double chipsTopBefore = tester.getTopLeft(chips).dy;
     final double searchHeightBefore = tester.getSize(search).height;
     expect(searchTopBefore, greaterThan(30), reason: '初始状态标题块占据顶部空间');
-    expect(dropdown, findsNothing, reason: '未滚动时不展示筛选下拉');
+    expect(searchHeightBefore, closeTo(48, 0.5));
+    expect(menu, findsOneWidget, reason: '筛选菜单按钮常驻搜索框右侧');
+    expect(find.byType(FilterChipRow), findsNothing, reason: '不再有展开的 chips 行');
+    expect(_searchShadow(tester), isNotNull, reason: '展开态搜索框带卡片阴影');
 
     await tester.drag(scrollView, const Offset(0, -180));
     await _settle(tester);
     expect(tester.takeException(), isNull);
 
-    // 收起后：输入框缩小，筛选条件收为输入框左侧的下拉选择。
-    expect(find.byType(FilterChipRow), findsNothing, reason: '收起后 chip 行隐藏');
+    // 收起后：输入框缩小且去掉阴影，筛选菜单按钮固定在右侧同行。
+    expect(find.byType(FilterChipRow), findsNothing, reason: '收起后无 chips 行');
     expect(find.byType(SearchField), findsOneWidget);
-    expect(dropdown, findsOneWidget, reason: '收起后展示筛选下拉');
+    expect(menu, findsOneWidget, reason: '收起后保留筛选菜单按钮');
     final double searchTopAfter = tester.getTopLeft(search).dy;
     final double searchHeightAfter = tester.getSize(search).height;
     expect(searchTopAfter, lessThan(20), reason: '紧凑行吸附在顶部');
     expect(searchHeightAfter, lessThan(searchHeightBefore), reason: '输入框缩小');
     expect(searchHeightAfter, closeTo(40, 0.5));
-    final Offset dropdownTopLeft = tester.getTopLeft(dropdown);
+    expect(_searchShadow(tester), isNull, reason: '缩小输入框区块去掉阴影');
+    final Offset menuTopLeft = tester.getTopLeft(menu);
     final Offset searchTopLeft = tester.getTopLeft(search);
-    expect(dropdownTopLeft.dx, lessThan(searchTopLeft.dx),
-        reason: '筛选条件下拉位于输入框左侧');
-    expect(dropdownTopLeft.dy, closeTo(searchTopLeft.dy, 1.0),
-        reason: '下拉与输入框同行对齐');
-    expect(
-      find.descendant(of: dropdown, matching: find.text('全部')),
-      findsOneWidget,
-    );
+    expect(menuTopLeft.dx, greaterThan(searchTopLeft.dx),
+        reason: '筛选菜单位于输入框右侧');
+    expect(menuTopLeft.dy, closeTo(searchTopLeft.dy, 1.0),
+        reason: '菜单与输入框同行对齐');
 
-    // 点击下拉可选择筛选项。
-    await tester.tap(dropdown);
+    // 点击菜单按钮弹出半屏筛选弹层，自由组合时间范围 / 类型 / 纪要状态 / 时长。
+    await tester.tap(menu);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('本周').last);
+    expect(tester.takeException(), isNull);
+    expect(find.byType(BottomSheet), findsOneWidget, reason: '弹出半屏筛选弹层');
+    final Finder sheet = find.byType(BottomSheet);
+    for (final String section in <String>['时间范围', '类型', '纪要状态', '时长']) {
+      expect(
+        find.descendant(of: sheet, matching: find.text(section)),
+        findsOneWidget,
+        reason: '筛选弹层应包含「$section」分区',
+      );
+    }
+    final Finder todayPill = find.descendant(of: sheet, matching: find.text('今天'));
+    await tester.ensureVisible(todayPill);
+    await tester.tap(todayPill);
+    await tester.pump();
+    final Finder summarizedPill = find.descendant(of: sheet, matching: find.text('已总结'));
+    await tester.ensureVisible(summarizedPill);
+    await tester.tap(summarizedPill);
+    await tester.pump();
+    final Finder durationPill = find.descendant(of: sheet, matching: find.text('15 分钟内'));
+    await tester.ensureVisible(durationPill);
+    await tester.tap(durationPill);
+    await tester.pump();
+    final Finder applyButton = find.descendant(
+      of: sheet,
+      matching: find.textContaining('应用筛选'),
+    );
+    await tester.ensureVisible(applyButton);
+    await tester.tap(applyButton);
     await tester.pumpAndSettle();
-    expect(pickedFilter, 2, reason: '通过下拉选择「本周」回调下标 2');
+    expect(pickedFilter, isNotNull, reason: '点应用筛选应回传新条件');
+    expect(pickedFilter!.timeRange, HistoryTimeRange.today);
+    expect(pickedFilter!.minutesStatus, HistoryMinutesStatus.summarized);
+    expect(pickedFilter!.duration, HistoryDurationRange.within15);
+    expect(pickedFilter!.kind, HistoryMeetingKind.all);
+    expect(pickedFilter!.activeCount, 3);
     expect(tester.takeException(), isNull);
 
     // 标题块透明度已随滚动淡出（Opacity 祖先中出现低透明度）。
@@ -138,9 +175,9 @@ void main() {
     await _settle(tester);
     expect(tester.takeException(), isNull);
     expect(tester.getTopLeft(search).dy, closeTo(searchTopBefore, 1.0));
-    expect(tester.getTopLeft(chips).dy, closeTo(chipsTopBefore, 1.0));
     expect(tester.getSize(search).height, closeTo(searchHeightBefore, 0.5));
-    expect(dropdown, findsNothing, reason: '还原后下拉收起，恢复 chips');
+    expect(menu, findsOneWidget);
+    expect(_searchShadow(tester), isNotNull, reason: '还原后搜索框恢复阴影');
   });
 
   testWidgets('纪要页：下滚隐藏 metadata、转写入口收敛为图标，上滚还原', (WidgetTester tester) async {

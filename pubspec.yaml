@@ -17,6 +17,8 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_foreground_task: ^11.0.3 # 前台服务类型固定 microphone（Android 15 合规）
+  flutter_localizations:
+    sdk: flutter
   flutter_markdown_plus: ^1.0.12 # 原 flutter_markdown 已于 2025-02 停止维护
   file_picker: ^10.0.2 # 「每次导出时选择位置」：系统另存为（SAF）
   flutter_riverpod: ^3.4.3 # Riverpod 3：注意「同一 List 实例被 == 过滤」的陷阱
