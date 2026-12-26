@@ -365,5 +365,6 @@ class DriftMeetingRepository implements MeetingRepository {
     hasMinutes: row.minutesMd != null && row.minutesMd!.trim().isNotEmpty && row.minutesPartial == 0,
     minutesPartial: row.minutesPartial != 0,
     minutesExcerpt: minutesExcerpt(row.minutesMd),
+    minutesContent: row.minutesMd ?? '',
   );
 }

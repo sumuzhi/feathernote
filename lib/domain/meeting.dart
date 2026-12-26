@@ -198,6 +198,7 @@ class Meeting {
     hasMinutes: hasMinutes,
     minutesPartial: minutesPartial,
     minutesExcerpt: minutesExcerpt(minutesMd),
+    minutesContent: minutesMd ?? '',
   );
 
   @override
@@ -220,6 +221,7 @@ class MeetingSummary {
     this.source = MeetingSource.microphone,
     this.importStatus = ImportStatus.none,
     this.minutesExcerpt = '',
+    this.minutesContent = '',
   });
 
   /// 会议 ID。
@@ -257,6 +259,9 @@ class MeetingSummary {
 
   /// 纪要首行预览（空串表示无可展示摘要），供历史卡片第二行使用。
   final String minutesExcerpt;
+
+  /// 纪要全文 Markdown（空串表示无纪要），供历史页搜索匹配纪要正文内容。
+  final String minutesContent;
 
   @override
   String toString() => 'MeetingSummary($id, "$title", ${status.value})';

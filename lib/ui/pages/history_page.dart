@@ -170,7 +170,8 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
       if (!_filter.matches(item, now)) return false;
       if (query.isEmpty) return true;
       return item.title.toLowerCase().contains(query) ||
-          item.minutesExcerpt.toLowerCase().contains(query);
+          item.minutesExcerpt.toLowerCase().contains(query) ||
+          item.minutesContent.toLowerCase().contains(query);
     }).toList(growable: false);
   }
 
