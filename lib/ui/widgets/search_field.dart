@@ -21,6 +21,7 @@ class SearchField extends StatelessWidget {
     this.enabled = true,
     this.onChanged,
     this.onClear,
+    this.focusNode,
     this.height = AppSpacing.searchBar,
     this.padding = const EdgeInsets.fromLTRB(
       AppSpacing.page,
@@ -48,6 +49,9 @@ class SearchField extends StatelessWidget {
 
   /// 点击清除按钮回调（为空则不展示清除按钮）。
   final VoidCallback? onClear;
+
+  /// 焦点节点（历史页紧凑搜索框用它判断输入来源，便于保持收起态）。
+  final FocusNode? focusNode;
 
   /// 输入框高度（默认 [AppSpacing.searchBar]；历史页滚动收起后传更小值）。
   final double height;
@@ -82,6 +86,7 @@ class SearchField extends StatelessWidget {
           Expanded(
             child: TextField(
               controller: controller,
+              focusNode: focusNode,
               enabled: enabled,
               onChanged: onChanged,
               style: compact

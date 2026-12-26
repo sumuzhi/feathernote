@@ -55,6 +55,8 @@ class HistoryScreen extends StatelessWidget {
     this.onClearFilters,
     this.onSearchAllTime,
     this.selectedTab = 1,
+    this.compactHeaderLocked = false,
+    this.compactSearchFocusNode,
   });
 
   /// 变体。
@@ -122,6 +124,13 @@ class HistoryScreen extends StatelessWidget {
 
   /// 选中 Tab（默认 1 = 历史）。
   final int selectedTab;
+
+  /// 是否锁定收起态头部（收起态搜索过程中保持紧凑头部，避免回到顶部时
+  /// 瞬间展开标题/完整搜索框造成闪烁与输入框失焦）。
+  final bool compactHeaderLocked;
+
+  /// 紧凑搜索框的焦点节点（用于判断输入是否来自收起态搜索框）。
+  final FocusNode? compactSearchFocusNode;
 
   bool get _isEmpty => variant == HistoryVariant.empty;
   bool get _isSearchEmpty => variant == HistoryVariant.searchEmpty;
@@ -208,13 +217,16 @@ class HistoryScreen extends StatelessWidget {
 
   /// 滚动收起后的缩小搜索框（去掉外层留白，高度/字号/图标同步缩小）。
   Widget _buildCompactSearchField() {
+    final bool hasText = searchController?.text.isNotEmpty ?? false;
     return SearchField(
       hintText: _isEmpty ? '搜索会议标题或纪要内容…' : searchHint,
       controller: searchController,
+      focusNode: compactSearchFocusNode,
       enabled: !_isEmpty,
       focused: _isSearchEmpty,
       onChanged: onSearchChanged,
-      onClear: _isSearchEmpty ? onSearchClear : null,
+      // 空结果清空按钮 / 收起态已有输入时展示清除按钮。
+      onClear: (_isSearchEmpty || hasText) ? onSearchClear : null,
       height: _compactBarHeight,
       padding: EdgeInsets.zero,
       compact: true,
@@ -307,11 +319,12 @@ class HistoryScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool isList =
         variant == HistoryVariant.list || variant == HistoryVariant.longList;
+    final bool isSearchEmpty = variant == HistoryVariant.searchEmpty;
     final bool showSort = variant == HistoryVariant.longList && onSort != null;
 
-    if (!isList) {
+    // 无记录空态：无搜索行为，保持静态头部（搜索与筛选禁用）。
+    if (!isList && !isSearchEmpty) {
       return ScreenFrame(
-        // 空态 / 搜索无结果：头部静态不滚动，仅下方空态占位。
         scrollable: false,
         scrollController: scrollController,
         tabIndex: selectedTab,
@@ -333,6 +346,8 @@ class HistoryScreen extends StatelessWidget {
     // - 下滚时标题块随滚动缩小并淡出；
     // - 到达阈值后控件区吸附置顶，输入框缩小，筛选条件收为左侧下拉选择；
     // - 上滚反向还原。
+    // 搜索无结果也走同一套置顶头部：收起态输入时从有结果切到空结果，
+    // 头部与输入框元素不重建，避免整屏结构切换造成闪烁与失焦。
     final double titleTextHeight =
         _measureText(context, '历史记录', AppTextStyles.sectionTitle);
     final double subtitleHeight = subtitle == null
@@ -349,7 +364,10 @@ class HistoryScreen extends StatelessWidget {
     // 展开态控件区：顶部 16 + 搜索框 48 + chips 上间距 15 + chip 高。
     final double fullControlsExtent =
         16 + AppSpacing.searchBar + 15 + chipHeight + 1;
-    final double headerMaxExtent = titleExtent + fullControlsExtent;
+    // 收起态搜索锁定：头部保持紧凑高度，即使滚动回到顶部也不展开。
+    final bool lockedCompact = compactHeaderLocked;
+    final double headerMaxExtent =
+        lockedCompact ? _compactRowExtent : titleExtent + fullControlsExtent;
 
     return ScreenFrame(
       scrollable: false,
@@ -368,17 +386,25 @@ class HistoryScreen extends StatelessWidget {
               controlsBuilder: _buildCollapsingControls,
             ),
           ),
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.page,
-              16,
-              AppSpacing.page,
-              // 底部留白 = TabBar 全保留高度 + 20 余量：
-              // 修复最后一条记录被浮动底栏遮住一半。
-              AppTabBar.reservedHeight(context) + 20,
+          if (isSearchEmpty)
+            SliverPadding(
+              padding: EdgeInsets.only(
+                bottom: AppTabBar.reservedHeight(context) + 20,
+              ),
+              sliver: SliverToBoxAdapter(child: _buildEmptyState(context)),
+            )
+          else
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.page,
+                16,
+                AppSpacing.page,
+                // 底部留白 = TabBar 全保留高度 + 20 余量：
+                // 修复最后一条记录被浮动底栏遮住一半。
+                AppTabBar.reservedHeight(context) + 20,
+              ),
+              sliver: SliverToBoxAdapter(child: _buildList()),
             ),
-            sliver: SliverToBoxAdapter(child: _buildList()),
-          ),
         ],
       ),
     );

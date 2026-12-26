@@ -34,8 +34,13 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
 
   final TextEditingController _search = TextEditingController();
   final ScrollController _listScroll = ScrollController();
+  final FocusNode _compactSearchFocus = FocusNode();
   int _filterIndex = 0;
   String _query = '';
+
+  /// 收起态搜索锁定：在收起态搜索框输入后保持紧凑头部，避免回到顶部时
+  /// 头部瞬间展开导致闪烁与输入框失焦。
+  bool _compactHeaderLocked = false;
 
   /// 滚动位置是否已恢复（数据异步到达前不跳，避免 clamp 到 0）。
   bool _scrollRestored = false;
@@ -48,12 +53,23 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
     _filterIndex = cache.filterIndex;
     _query = cache.query;
     _search.text = cache.query;
+    _compactSearchFocus.addListener(_handleCompactSearchFocusChanged);
     _listScroll.addListener(() {
       if (_listScroll.hasClients) {
         ref.read(historyUiCacheProvider).scrollOffset = _listScroll.offset;
       }
     });
     _restoreScrollWhenReady();
+  }
+
+  /// 收起态搜索框失焦：若关键词已清空则退出搜索态并恢复展开头部。
+  void _handleCompactSearchFocusChanged() {
+    if (!mounted) return;
+    if (_compactSearchFocus.hasFocus) return;
+    if (!_compactHeaderLocked) return;
+    if (_query.trim().isNotEmpty) return;
+    if (_listScroll.hasClients) _listScroll.jumpTo(0);
+    setState(() => _compactHeaderLocked = false);
   }
 
   /// 数据 / 列表就绪后恢复滚动位置（逐帧重试直到可滚动）。
@@ -80,9 +96,29 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
     });
   }
 
-  /// 变更筛选 / 搜索：写回缓存并回到顶部（内容已变，原位置无意义）。
-  void _setFilterState(VoidCallback mutate) {
-    setState(mutate);
+  /// 搜索输入：收起态搜索时锁定紧凑头部（回到顶部也不展开），避免闪烁。
+  void _onSearchChanged(String value) {
+    final bool fromCompact =
+        _compactSearchFocus.hasFocus || _compactHeaderLocked;
+    setState(() {
+      _query = value;
+      if (fromCompact) _compactHeaderLocked = true;
+    });
+    _persistAndResetScroll();
+  }
+
+  /// 清除搜索：保持/恢复输入焦点对应的头部锁定状态，并回到列表顶部。
+  void _onSearchClear() {
+    _search.clear();
+    setState(() {
+      _query = '';
+      if (!_compactSearchFocus.hasFocus) _compactHeaderLocked = false;
+    });
+    _persistAndResetScroll();
+  }
+
+  /// 写回缓存并回到顶部（内容已变，原位置无意义）。
+  void _persistAndResetScroll() {
     final HistoryUiCache cache = ref.read(historyUiCacheProvider);
     cache.filterIndex = _filterIndex;
     cache.query = _query;
@@ -90,8 +126,16 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
     if (_listScroll.hasClients) _listScroll.jumpTo(0);
   }
 
+  /// 变更筛选：写回缓存并回到顶部（内容已变，原位置无意义）。
+  void _setFilterState(VoidCallback mutate) {
+    setState(mutate);
+    _persistAndResetScroll();
+  }
+
   @override
   void dispose() {
+    _compactSearchFocus.removeListener(_handleCompactSearchFocusChanged);
+    _compactSearchFocus.dispose();
     _listScroll.dispose();
     _search.dispose();
     super.dispose();
@@ -172,11 +216,10 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
       onStartRecording: () => context.go('/'),
       searchController: _search,
       scrollController: _listScroll,
-      onSearchChanged: (String value) => _setFilterState(() => _query = value),
-      onSearchClear: () {
-        _search.clear();
-        _setFilterState(() => _query = '');
-      },
+      compactHeaderLocked: _compactHeaderLocked,
+      compactSearchFocusNode: _compactSearchFocus,
+      onSearchChanged: _onSearchChanged,
+      onSearchClear: _onSearchClear,
       keyword: _query.trim(),
       items: <HistoryItemView>[
         for (final MeetingSummary item in filtered) _toView(item, now),
