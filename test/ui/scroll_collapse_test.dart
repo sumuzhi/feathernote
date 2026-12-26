@@ -97,7 +97,7 @@ void main() {
     expect(searchHeightBefore, closeTo(48, 0.5));
     expect(menu, findsOneWidget, reason: '筛选菜单按钮常驻搜索框右侧');
     expect(find.byType(FilterChipRow), findsNothing, reason: '不再有展开的 chips 行');
-    expect(_searchShadow(tester), isNotNull, reason: '展开态搜索框带卡片阴影');
+    expect(_searchShadow(tester), isNull, reason: '搜索框不展示阴影');
 
     await tester.drag(scrollView, const Offset(0, -180));
     await _settle(tester);
@@ -112,7 +112,7 @@ void main() {
     expect(searchTopAfter, lessThan(20), reason: '紧凑行吸附在顶部');
     expect(searchHeightAfter, lessThan(searchHeightBefore), reason: '输入框缩小');
     expect(searchHeightAfter, closeTo(40, 0.5));
-    expect(_searchShadow(tester), isNull, reason: '缩小输入框区块去掉阴影');
+    expect(_searchShadow(tester), isNull, reason: '缩小输入框仍无阴影');
     final Offset menuTopLeft = tester.getTopLeft(menu);
     final Offset searchTopLeft = tester.getTopLeft(search);
     expect(menuTopLeft.dx, greaterThan(searchTopLeft.dx),
@@ -177,7 +177,7 @@ void main() {
     expect(tester.getTopLeft(search).dy, closeTo(searchTopBefore, 1.0));
     expect(tester.getSize(search).height, closeTo(searchHeightBefore, 0.5));
     expect(menu, findsOneWidget);
-    expect(_searchShadow(tester), isNotNull, reason: '还原后搜索框恢复阴影');
+    expect(_searchShadow(tester), isNull, reason: '还原后搜索框仍无阴影');
   });
 
   testWidgets('纪要页：下滚隐藏 metadata、转写入口收敛为图标，上滚还原', (WidgetTester tester) async {

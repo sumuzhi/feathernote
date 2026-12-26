@@ -581,7 +581,6 @@ class _FilterMenuButton extends StatelessWidget {
               decoration: BoxDecoration(
                 color: active ? AppColors.orange : AppColors.card,
                 borderRadius: BorderRadius.circular(AppRadius.pill),
-                boxShadow: compact ? null : AppShadow.card,
               ),
               alignment: Alignment.center,
               child: Icon(
@@ -617,7 +616,6 @@ class _SortButton extends StatelessWidget {
           decoration: BoxDecoration(
             color: AppColors.card,
             borderRadius: BorderRadius.circular(AppRadius.pill),
-            boxShadow: AppShadow.card,
           ),
           child: Row(
             children: <Widget>[

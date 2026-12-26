@@ -1,4 +1,4 @@
-/// 搜索框（HTML `.searchbar`）：高 48、圆角 999、白底卡片阴影。
+/// 搜索框（HTML `.searchbar`）：高 48、圆角 999、白底无阴影。
 ///
 /// 支持三态：
 /// - 普通；
@@ -70,8 +70,6 @@ class SearchField extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.card,
         borderRadius: BorderRadius.circular(AppRadius.pill),
-        // 收起后的缩小输入框去掉阴影（平铺在页面底色上）。
-        boxShadow: compact ? null : AppShadow.card,
         border: focused
             ? Border.all(color: AppColors.orange, width: 2)
             : null,
