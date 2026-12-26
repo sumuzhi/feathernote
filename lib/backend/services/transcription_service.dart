@@ -726,7 +726,9 @@ class TranscriptionService {
     // 随后 start 会把状态重新写回 pending。
     final FinalizePoller? poller = finalizePoller;
     if (poller != null && poller.isInflight(meetingId)) {
-      await poller.abandon(meetingId);
+      // 静默放弃旧链路：不落 failed、不发 failed 事件（否则页面把旧链路的失败
+      // 当成当前结果，且会触发无意义的失败兜底生成）；紧接着本方法会重置 pending。
+      await poller.abandon(meetingId, notify: false);
     }
     // 清掉旧错误并回到 pending，让 UI 立即切回「处理中」观感；
     // 后续真实结果由 poller 落盘覆盖。

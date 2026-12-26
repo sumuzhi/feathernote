@@ -179,7 +179,6 @@ class _GalleryScreenHostState extends ConsumerState<GalleryScreenHost> {
   int _speakerFilter = 0;
   int _hitIndex = 3;
   bool _hitVisible = true;
-  bool _diarization = true;
   bool _keepAudio = false;
   bool _abstractExpanded = false;
   bool _favorited = false;
@@ -395,15 +394,6 @@ class _GalleryScreenHostState extends ConsumerState<GalleryScreenHost> {
               title: '转写语言',
               subtitle: '云端 ASR 识别语种',
               value: '中英文自动',
-            ),
-            ProfileSettingView(
-              icon: Icons.groups_rounded,
-              title: '说话人分离',
-              subtitle: '声纹聚类 · 自动标注',
-              toggle: true,
-              toggleValue: _diarization,
-              switchLabel: '说话人分离',
-              onToggle: (bool value) => setState(() => _diarization = value),
             ),
           ],
         ),

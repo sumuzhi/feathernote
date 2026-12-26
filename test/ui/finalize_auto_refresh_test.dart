@@ -152,6 +152,17 @@ void main() {
       findsOneWidget,
       reason: 'pending 应显示处理中提示',
     );
+    final Iterable<FadeTransition> noticeFades = tester.widgetList<FadeTransition>(
+      find.ancestor(
+        of: find.textContaining('终稿处理中'),
+        matching: find.byType(FadeTransition),
+      ),
+    );
+    expect(
+      noticeFades.any((FadeTransition f) => f.opacity.value < 0.999),
+      isTrue,
+      reason: '「终稿处理中」应有呼吸动画（透明度在变化）',
+    );
 
     // 终稿完成：逐字稿由 filetrans 替换（segment 数变化）、时长变化。
     backend.meeting = _meeting(

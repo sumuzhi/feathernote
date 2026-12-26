@@ -33,6 +33,7 @@ class MinutesScreen extends StatelessWidget {
     this.noticeAction,
     this.onNoticeAction,
     this.noticeActionBusy = false,
+    this.noticeProcessing = false,
     this.headerCollapsed = false,
     this.onToggleHeaderCollapse,
   });
@@ -84,6 +85,9 @@ class MinutesScreen extends StatelessWidget {
 
   /// 动作按钮忙碌态（true = 按钮转圈并禁点，给「已受理」的即时反馈）。
   final bool noticeActionBusy;
+
+  /// 提示条是否为「处理中」状态（转圈 + 文字呼吸动画，如「终稿处理中」）。
+  final bool noticeProcessing;
 
   @override
   Widget build(BuildContext context) {
@@ -139,16 +143,18 @@ class MinutesScreen extends StatelessWidget {
               ),
               child: Row(
                 children: <Widget>[
-                  // 处理中（无动作）才转圈；失败（带动作）展示重试按钮。
-                  if (onNoticeAction == null) ...<Widget>[
+                  // 处理中展示转圈 + 文字呼吸动画；失败（带动作）展示重试按钮。
+                  if (noticeProcessing || onNoticeAction == null) ...<Widget>[
                     const SizedBox(width: 20, height: 20, child: AppSpinner(size: 12)),
                     const SizedBox(width: 10),
                   ],
                   Expanded(
-                    child: Text(
-                      notice!,
-                      style: AppTextStyles.metaSmall.copyWith(color: AppColors.orange),
-                    ),
+                    child: noticeProcessing
+                        ? _PulsingNoticeText(text: notice!)
+                        : Text(
+                            notice!,
+                            style: AppTextStyles.metaSmall.copyWith(color: AppColors.orange),
+                          ),
                   ),
                   if (onNoticeAction != null && noticeAction != null)
                     TextButton(
@@ -201,6 +207,63 @@ class MinutesScreen extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 处理中提示文字：透明度 1.0 ↔ 0.45 呼吸动画（系统开启减弱动态效果时静态展示）。
+class _PulsingNoticeText extends StatefulWidget {
+  const _PulsingNoticeText({required this.text});
+
+  final String text;
+
+  @override
+  State<_PulsingNoticeText> createState() => _PulsingNoticeTextState();
+}
+
+class _PulsingNoticeTextState extends State<_PulsingNoticeText>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _opacity;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+    _opacity = Tween<double>(begin: 1.0, end: 0.45).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (reduceMotion) {
+      _controller.stop();
+      _controller.value = 0;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _opacity,
+      child: Text(
+        widget.text,
+        style: AppTextStyles.metaSmall.copyWith(color: AppColors.orange),
       ),
     );
   }

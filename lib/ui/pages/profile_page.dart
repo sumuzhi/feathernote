@@ -36,7 +36,6 @@ class ProfilePage extends ConsumerStatefulWidget {
 }
 
 class _ProfilePageState extends ConsumerState<ProfilePage> {
-  bool _diarization = true;
   String? _summaryPromptName;
   /// 当前选中的纪要模型（本地持久化；null = 尚未读取/未选择 → 用配置默认）。
   String? _llmModel;
@@ -161,15 +160,6 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
               subtitle: '云端 ASR · ${config.realtimeModel}',
               value: config.languageLabel,
               onTap: () => _toast('转写语言：${config.languageLabel}'),
-            ),
-            ProfileSettingView(
-              icon: Icons.groups_rounded,
-              title: '说话人分离',
-              subtitle: '声纹聚类 · 自动标注',
-              toggle: true,
-              toggleValue: _diarization,
-              switchLabel: '说话人分离',
-              onToggle: (bool value) => setState(() => _diarization = value),
             ),
           ],
         ),

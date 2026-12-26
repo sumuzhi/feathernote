@@ -312,6 +312,7 @@ class _MeetingPageState extends ConsumerState<MeetingPage> {
         _ => null,
       },
       noticeActionBusy: _retryingFinalize || _regeneratingFinalize,
+      noticeProcessing: meeting.finalizeStatus == FinalizeStatus.pending,
       minutes: bundle.view,
       // 关闭 = 回到来源页（压栈 pop）；无栈（深链）时兜底回历史。
       onClose: () => context.canPop() ? context.pop() : context.go('/history'),

@@ -96,8 +96,22 @@ class FinalizePoller {
   final Map<String, FinalizeTask> _tasks = <String, FinalizeTask>{};
   final Map<String, Future<String>> _inflight = <String, Future<String>>{};
 
-  /// 已放弃（导入取消）的会议集合：[_run] 在各检查点看到后静默停止推进。
-  final Set<String> _abandoned = <String>{};
+  /// 在途链路代号：每次 start / resume 分配新的 runId，用于彻底隔离「已放弃的旧链路」。
+  ///
+  /// 历史缺陷：旧实现按 meetingId 维护 `_abandoned` 集合——「重新生成」时新链路会
+  /// 清掉放弃标志，旧链路随后醒来误以为仍有效：把 failed 写回覆盖新的 pending/done、
+  /// 还会消费掉新链路的自动纪要标记 → 「录音传完却不生成纪要，要再点一次」。
+  int _runSeq = 0;
+  final Map<String, int> _activeRun = <String, int>{};
+  final Set<int> _abandonedRuns = <int>{};
+
+  /// 各 run 的来源（`wav` / `oss` / `resume`）：导入链路有自己的 step4 编排，
+  /// 终稿完成后不自动触发后台纪要生成。
+  final Map<int, String> _runSource = <int, String>{};
+
+  /// 该 run 是否已失效（已放弃，或已被更新的链路取代）。
+  bool _isRunStale(String meetingId, int runId) =>
+      _abandonedRuns.contains(runId) || _activeRun[meetingId] != runId;
 
   /// 任务态快照。
   FinalizeTask? taskOf(String meetingId) => _tasks[meetingId];
@@ -131,8 +145,9 @@ class FinalizePoller {
   }) {
     final Future<String>? existing = _inflight[meetingId];
     if (existing != null) return existing;
-    // 重试场景：清除上一次的放弃标志。
-    _abandoned.remove(meetingId);
+    final int runId = ++_runSeq;
+    _activeRun[meetingId] = runId;
+    _runSource[runId] = source;
     // 录音路径（source='wav'）标记「终稿成功后自动生成纪要」；导入链路
     // （oss / resume）有自己的 step4 编排，不标记。
     if (source == 'wav') _autoMinutes.add(meetingId);
@@ -143,12 +158,19 @@ class FinalizePoller {
 
     void release() {
       if (_inflight[meetingId] == submitted) _inflight.remove(meetingId);
+      if (_activeRun[meetingId] == runId) _activeRun.remove(meetingId);
+      _abandonedRuns.remove(runId);
+      _runSource.remove(runId);
     }
 
     unawaited(
       Future<void>(() async {
         try {
           final Meeting? meeting = await persistence.loadMeeting(meetingId);
+          if (_isRunStale(meetingId, runId)) {
+            if (!accepted.isCompleted) accepted.complete('');
+            return;
+          }
           if (meeting == null) throw StateError('会议不存在：$meetingId');
           // 1) 立即落盘 pending（刷新页面后仍能识别「有终稿在处理中」）。
           await persistence.saveMeeting(
@@ -163,13 +185,16 @@ class FinalizePoller {
           // 2) 契约点：pending 已落盘 → 立刻交还控制权（taskId 由进度回调补全）。
           if (!accepted.isCompleted) accepted.complete('');
           // 3) 上传（若为本地路径）/ 提交 / 轮询后台化。
-          await _run(meetingId, fileOrUrl, diarization);
+          await _run(meetingId, fileOrUrl, diarization, runId);
         } catch (error) {
-          if (!accepted.isCompleted) {
-            accepted.completeError(error);
+          if (!accepted.isCompleted) accepted.completeError(error);
+          if (_isRunStale(meetingId, runId)) {
+            logInfo('finalize', '已放弃/被替代的终稿链路忽略异常 meeting=$meetingId：$error');
+            return;
           }
           logWarn('finalize', '终稿链路启动失败 meeting=$meetingId：$error');
-          await _persistFailed(meetingId, error.toString());
+          await _persistFailed(meetingId, error.toString(), runId);
+          if (_isRunStale(meetingId, runId)) return;
           onProgress?.call(meetingId, 'failed', null);
           onFailed?.call(meetingId, error);
         } finally {
@@ -180,23 +205,30 @@ class FinalizePoller {
     return submitted;
   }
 
-  /// 放弃在途终稿（导入取消专用，设计文档 §4.3）。
+  /// 放弃在途终稿（导入取消专用，设计文档 §4.3；重新生成时静默使用）。
   ///
-  /// 语义：**本地停止推进 + 落 `finalize_status='failed'`**。无百炼取消 API，
-  /// 已提交的 filetrans 异步任务不撤销，服务端任务自然跑完即作废（临时 OSS 24h 过期）。
-  /// 若 [_run] 正在等待轮询，会在下一个检查点看到放弃标志后静默返回。
-  /// 只发 [onProgress] 不发 [onFailed]——失败处理由导入编排层（ImportService）统一负责。
-  Future<void> abandon(String meetingId) async {
-    _abandoned.add(meetingId);
+  /// 语义：**本地停止推进 + 落 `finalize_status='failed'`**（[notify] 为 false 时
+  /// 不落 failed、不发事件，由调用方紧接着重置 pending 并启动新链路）。
+  /// 无百炼取消 API，已提交的 filetrans 异步任务不撤销，服务端任务自然跑完即作废
+  /// （临时 OSS 24h 过期）。旧链路靠 runId 失效，在所有检查点静默返回，
+  /// 绝不会回头覆盖新链路的状态或消费新链路的自动纪要标记。
+  Future<void> abandon(String meetingId, {bool notify = true}) async {
+    final int? runId = _activeRun.remove(meetingId);
+    if (runId != null) _abandonedRuns.add(runId);
+    _autoMinutes.remove(meetingId);
     unawaited(_inflight.remove(meetingId));
     _tasks.remove(meetingId);
+    if (!notify) {
+      logInfo('finalize', '终稿已放弃（静默，等待重新生成）meeting=$meetingId');
+      return;
+    }
     await _persistFailed(meetingId, '用户取消');
     onProgress?.call(meetingId, 'failed', null);
     logInfo('finalize', '终稿已放弃 meeting=$meetingId（本地停止推进，服务端任务自然作废）');
   }
 
   /// 后台执行段：上传 → 提交 → 轮询 → 落盘 / 广播。不参与 [start] 的返回契约。
-  Future<void> _run(String meetingId, String wavPath, bool diarization) async {
+  Future<void> _run(String meetingId, String wavPath, bool diarization, int runId) async {
     final String keepAliveHolder = 'finalize/$meetingId';
     // 保活：终稿链路（上传 + filetrans 轮询）可达数分钟，切后台无前台服务
     // 时进程可被系统随时回收 → 终稿中断只能靠重启恢复。
@@ -210,28 +242,28 @@ class FinalizePoller {
       ),
     );
     try {
-      if (_abandoned.contains(meetingId)) return;
+      if (_isRunStale(meetingId, runId)) return;
       final String taskId = await _withRetry<String>(
         () => engine.submitFiletrans(wavPathOrUrl: wavPath, diarization: diarization),
         cfg.filetransMaxRetry,
         meetingId,
         '提交',
       );
-      if (_abandoned.contains(meetingId)) return;
+      if (_isRunStale(meetingId, runId)) return;
       _tasks[meetingId] = FinalizeTask(taskId: taskId, status: 'pending');
       logInfo('finalize', 'filetrans 已提交 meeting=$meetingId task=$taskId');
       onProgress?.call(meetingId, 'pending', taskId);
       onTaskSubmitted?.call(meetingId, taskId);
 
-      await _pollAndPersist(meetingId, taskId);
+      await _pollAndPersist(meetingId, taskId, runId);
     } catch (error) {
       // 放弃后的迟到异常（如网络抖动）不覆盖「用户取消」失败态。
-      if (_abandoned.contains(meetingId)) {
-        logInfo('finalize', '终稿已放弃，忽略迟到异常 meeting=$meetingId：$error');
+      if (_isRunStale(meetingId, runId)) {
+        logInfo('finalize', '终稿已放弃/被替代，忽略迟到异常 meeting=$meetingId：$error');
         return;
       }
       final String? knownTaskId = _tasks[meetingId]?.taskId;
-      await _handleRunFailure(meetingId, knownTaskId ?? '', error);
+      await _handleRunFailure(meetingId, knownTaskId ?? '', error, runId);
     } finally {
       await RecordingForegroundService.instance.release(keepAliveHolder);
     }
@@ -244,7 +276,9 @@ class FinalizePoller {
   Future<String> resumeWithTaskId(String meetingId, {required String taskId}) {
     final Future<String>? existing = _inflight[meetingId];
     if (existing != null) return existing;
-    _abandoned.remove(meetingId);
+    final int runId = ++_runSeq;
+    _activeRun[meetingId] = runId;
+    _runSource[runId] = 'resume';
 
     final Completer<String> accepted = Completer<String>();
     final Future<String> submitted = accepted.future;
@@ -254,6 +288,10 @@ class FinalizePoller {
       Future<void>(() async {
         final String keepAliveHolder = 'finalize/$meetingId';
         try {
+          if (_isRunStale(meetingId, runId)) {
+            if (!accepted.isCompleted) accepted.complete('');
+            return;
+          }
           _tasks[meetingId] = FinalizeTask(taskId: taskId, status: 'pending');
           onProgress?.call(meetingId, 'pending', taskId);
           if (!accepted.isCompleted) accepted.complete('');
@@ -261,19 +299,22 @@ class FinalizePoller {
             keepAliveHolder,
             notificationText: '正在转写录音（终稿处理）…',
           );
-          await _pollAndPersist(meetingId, taskId);
+          await _pollAndPersist(meetingId, taskId, runId);
         } catch (error) {
           if (!accepted.isCompleted) accepted.complete('');
-          if (_abandoned.contains(meetingId)) {
-            logInfo('finalize', '终稿已放弃，忽略迟到异常 meeting=$meetingId：$error');
+          if (_isRunStale(meetingId, runId)) {
+            logInfo('finalize', '终稿已放弃/被替代，忽略迟到异常 meeting=$meetingId：$error');
             return;
           }
-          await _handleRunFailure(meetingId, taskId, error);
+          await _handleRunFailure(meetingId, taskId, error, runId);
         } finally {
           await RecordingForegroundService.instance.release(keepAliveHolder);
           if (_inflight[meetingId] == submitted) {
             unawaited(_inflight.remove(meetingId));
           }
+          if (_activeRun[meetingId] == runId) _activeRun.remove(meetingId);
+          _abandonedRuns.remove(runId);
+          _runSource.remove(runId);
         }
       }),
     );
@@ -281,42 +322,75 @@ class FinalizePoller {
   }
 
   /// 轮询 → 落盘 → 广播（[start] 链路与 [resumeWithTaskId] 共用的后半段）。
-  Future<void> _pollAndPersist(String meetingId, String taskId) async {
+  Future<void> _pollAndPersist(String meetingId, String taskId, int runId) async {
     final FiletransResult result = await _withRetry<FiletransResult>(
       () => engine.waitFiletrans(taskId, interval: Duration(milliseconds: cfg.filetransPollIntervalMs)),
       cfg.filetransMaxRetry,
       meetingId,
       '轮询',
     );
-    // 放弃检查点：等待轮询期间被取消 → 静默返回（abandon 已落 failed）。
-    if (_abandoned.contains(meetingId)) {
-      logInfo('finalize', '轮询期间被放弃，跳过落盘 meeting=$meetingId');
+    // 放弃/被替代检查点：等待轮询期间失效 → 静默返回，绝不覆盖新链路。
+    if (_isRunStale(meetingId, runId)) {
+      logInfo('finalize', '轮询期间链路已失效，跳过落盘 meeting=$meetingId');
       return;
     }
     if (!result.isSucceeded) {
       throw StateError(result.error ?? 'filetrans 未成功');
     }
     // 2) 先落盘（覆盖 transcript），再广播。
-    await _persistDone(meetingId, result.segments);
+    await _persistDone(meetingId, result.segments, runId);
+    if (_isRunStale(meetingId, runId)) {
+      logInfo('finalize', '落盘期间链路已失效，跳过广播与自动纪要 meeting=$meetingId');
+      return;
+    }
     _tasks[meetingId] = FinalizeTask(taskId: taskId, status: 'done');
     logInfo('finalize', '终稿已落盘 meeting=$meetingId 句数=${result.segments.length}');
     onProgress?.call(meetingId, 'done', taskId);
     if (onComplete != null) await onComplete!(meetingId, result.segments);
-    // 3) 录音路径 → 自动触发后台纪要生成（与页面解耦；详情页随后订阅会
-    //    附着同一 per-meeting 单飞流）。空逐字稿时 MinutesService 自有守卫拒绝。
-    if (_autoMinutes.remove(meetingId) == true) {
-      logInfo('finalize', '终稿完成，自动触发后台纪要生成 meeting=$meetingId');
+    if (_isRunStale(meetingId, runId)) return;
+    // 3) 自动触发后台纪要生成：
+    //    - 录音路径标记（_autoMinutes）恒触发；
+    //    - 另外只要库中仍**没有完整纪要**（无内容 / 残篇），终稿完成就自动生成，
+    //      不再依赖标记是否还在（修复「重新生成后上传完却不生成纪要」）。
+    final bool flagged = _autoMinutes.remove(meetingId);
+    final String source = _runSource[runId] ?? '';
+    final bool importChain = source == 'oss' || source == 'resume';
+    bool hasComplete = false;
+    try {
+      hasComplete = await _hasCompleteMinutes(meetingId);
+    } catch (_) {
+      hasComplete = false;
+    }
+    if (_isRunStale(meetingId, runId)) return;
+    if (flagged || (!hasComplete && !importChain)) {
+      logInfo(
+        'finalize',
+        '终稿完成，自动触发后台纪要生成 meeting=$meetingId（flagged=$flagged hasMinutes=$hasComplete）',
+      );
       onAutoMinutes?.call(meetingId);
     }
   }
 
-  /// 统一失败处理：置内存态 + 落 failed + 回调（[start] / [resumeWithTaskId] 共用）。
-  Future<void> _handleRunFailure(String meetingId, String taskId, Object error) async {
+  /// 会议是否已有完整纪要（有内容且非残篇）。
+  Future<bool> _hasCompleteMinutes(String meetingId) async {
+    final Meeting? meeting = await persistence.loadMeeting(meetingId);
+    if (meeting == null) return false;
+    final String? md = meeting.minutesMd;
+    return md != null && md.trim().isNotEmpty && !meeting.minutesPartial;
+  }
+
+  /// 统一失败处理（置内存态 + 落 failed + 回调）。
+  Future<void> _handleRunFailure(String meetingId, String taskId, Object error, int runId) async {
+    if (_isRunStale(meetingId, runId)) {
+      logInfo('finalize', '链路已失效，忽略失败处理 meeting=$meetingId：$error');
+      return;
+    }
     final String message = error.toString();
     logWarn('finalize', '终稿失败 meeting=$meetingId：$message');
-    _autoMinutes.remove(meetingId); // 失败不自动生成（重试成功后会重新标记）
+    _autoMinutes.remove(meetingId); // 失败不自动生成（重试成功后会重新评估）
     _tasks[meetingId] = FinalizeTask(taskId: taskId, status: 'failed', error: message);
-    await _persistFailed(meetingId, message);
+    await _persistFailed(meetingId, message, runId);
+    if (_isRunStale(meetingId, runId)) return;
     onProgress?.call(meetingId, 'failed', null);
     onFailed?.call(meetingId, error);
   }
@@ -352,9 +426,11 @@ class FinalizePoller {
   }
 
   /// 成功落盘（覆盖 transcript + done，重算说话人）。
-  Future<void> _persistDone(String meetingId, List<TranscriptSegment> segments) async {
+  Future<void> _persistDone(String meetingId, List<TranscriptSegment> segments, int runId) async {
     final Meeting? meeting = await persistence.loadMeeting(meetingId);
     if (meeting == null) return;
+    // 链路已失效（被放弃/被新链路取代）→ 绝不落盘覆盖新状态。
+    if (_isRunStale(meetingId, runId)) return;
     // 空结果防误覆盖：终稿返回空但已有实时稿时保留实时稿，
     // 否则会把已落库的逐字稿擦成空（「落库逐字稿为空」的直接成因之一）。
     final bool keepRealtime = segments.isEmpty && meeting.segments.isNotEmpty;
@@ -393,10 +469,12 @@ class FinalizePoller {
     );
   }
 
-  /// 失败落盘（保留实时稿，仅置 failed）。
-  Future<void> _persistFailed(String meetingId, String message) async {
+  /// 失败落盘（保留实时稿，仅置 failed）。传入 [runId] 时失效链路不落盘。
+  Future<void> _persistFailed(String meetingId, String message, [int? runId]) async {
+    if (runId != null && _isRunStale(meetingId, runId)) return;
     final Meeting? meeting = await persistence.loadMeeting(meetingId);
     if (meeting == null) return;
+    if (runId != null && _isRunStale(meetingId, runId)) return;
     await persistence.saveMeeting(
       meeting.copyWith(finalizeStatus: FinalizeStatus.failed, finalizeError: message),
     );

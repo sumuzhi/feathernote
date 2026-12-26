@@ -37,6 +37,8 @@ Meeting _meeting(
   String id, {
   FinalizeStatus finalize = FinalizeStatus.pending,
   String? audioKey = 'm1',
+  String? minutesMd,
+  bool minutesPartial = false,
 }) => Meeting(
   id: id,
   title: '重新生成测试会议',
@@ -51,9 +53,23 @@ Meeting _meeting(
   audioStatus: audioKey == null ? AudioStatus.none : AudioStatus.done,
   audioKey: audioKey,
   audioBytes: 1024,
-  minutesPartial: false,
+  minutesMd: minutesMd,
+  minutesPartial: minutesPartial,
   segments: const <TranscriptSegment>[],
   speakers: const <Speaker>[],
+);
+
+TranscriptSegment _seg(String id) => TranscriptSegment(
+  meetingId: 'm1',
+  segmentId: id,
+  ordinal: 0,
+  speakerId: 'spk_1',
+  text: '终稿句子',
+  startTime: 0,
+  endTime: 1000,
+  confidence: 0.9,
+  seqStart: 0,
+  seqEnd: 49,
 );
 
 class _Repo implements MeetingRepository {
@@ -125,6 +141,10 @@ class _Engine implements Engine {
   /// null 时立即返回成功空结果。
   Future<FiletransResult>? waitGate;
 
+  /// 按提交顺序匹配的轮询闸门（用于「旧链路 + 新链路」并行场景）。
+  final List<Completer<FiletransResult>> gateQueue =
+      <Completer<FiletransResult>>[];
+
   @override
   Future<String> submitFiletrans({
     required String wavPathOrUrl,
@@ -138,6 +158,7 @@ class _Engine implements Engine {
 
   @override
   Future<FiletransResult> waitFiletrans(String taskId, {Duration? interval}) async {
+    if (gateQueue.isNotEmpty) return gateQueue.removeAt(0).future;
     final Future<FiletransResult>? gate = waitGate;
     if (gate != null) return gate;
     return const FiletransResult(status: 'SUCCEEDED', segments: <TranscriptSegment>[]);
@@ -176,8 +197,9 @@ void main() {
   TranscriptionService boot(
     _Repo repo,
     _Archive archive,
-    _Engine engine,
-  ) {
+    _Engine engine, {
+    void Function(String meetingId)? onAutoMinutes,
+  }) {
     final SessionStore store = SessionStore();
     final AppConfig cfg = AppConfig.defaults();
     final TranscriptionService svc = TranscriptionService(
@@ -187,22 +209,26 @@ void main() {
       archive: archive,
       cfg: cfg,
     );
-    svc.attachFinalizePoller(
-      FinalizePoller(engine: engine, persistence: repo, cfg: cfg),
-    );
+    final FinalizePoller poller = FinalizePoller(
+      engine: engine,
+      persistence: repo,
+      cfg: cfg,
+    )..onAutoMinutes = onAutoMinutes;
+    svc.attachFinalizePoller(poller);
     return svc;
   }
 
   Future<(TranscriptionService, File)> bootWithWav(
     _Repo repo,
     _Archive archive,
-    _Engine engine,
-  ) async {
+    _Engine engine, {
+    void Function(String meetingId)? onAutoMinutes,
+  }) async {
     final File wav = File(
       '${Directory.systemTemp.createTempSync('sm_regenerate_wav_').path}/m1.wav',
     )..writeAsBytesSync(List<int>.filled(64, 1));
     archive.existingPath = wav.path;
-    return (boot(repo, archive, engine), wav);
+    return (boot(repo, archive, engine, onAutoMinutes: onAutoMinutes), wav);
   }
 
   test('卡死 pending：重新生成真实重新提交；受理回 pending，完成后落 done', () async {
@@ -301,5 +327,81 @@ void main() {
     expect(engine.submitCalls, 2, reason: '重新生成绕过幂等守卫真实重新提交');
     final Meeting m = repo.saved['m1']!;
     expect(m.finalizeStatus, FinalizeStatus.done, reason: '第二条链路推进到终态');
+  });
+
+  test('无纪要会议重新生成：终稿完成后自动触发纪要生成（无需二次点击）', () async {
+    final _Repo repo = _Repo();
+    final _Archive archive = _Archive();
+    final _Engine engine = _Engine();
+    final List<String> autoMinutes = <String>[];
+    final (TranscriptionService svc, _) = await bootWithWav(
+      repo,
+      archive,
+      engine,
+      onAutoMinutes: autoMinutes.add,
+    );
+    repo.saved['m1'] = _meeting('m1', minutesMd: null);
+
+    final Completer<FiletransResult> gate = Completer<FiletransResult>();
+    engine.waitGate = gate.future;
+    await svc.regenerateFinalize('m1');
+    await _settle();
+
+    gate.complete(
+      FiletransResult(status: 'SUCCEEDED', segments: <TranscriptSegment>[_seg('s1')]),
+    );
+    await _settle();
+
+    expect(engine.submitCalls, 1);
+    expect(repo.saved['m1']!.finalizeStatus, FinalizeStatus.done);
+    expect(autoMinutes, <String>['m1'], reason: '终稿 done 后应自动补生成纪要，不依赖二次点击');
+  });
+
+  test('旧链路迟到成功不覆盖新链路状态，也不吞掉新链路自动纪要', () async {
+    final _Repo repo = _Repo();
+    final _Archive archive = _Archive();
+    final _Engine engine = _Engine();
+    final List<String> autoMinutes = <String>[];
+    final (TranscriptionService svc, _) = await bootWithWav(
+      repo,
+      archive,
+      engine,
+      onAutoMinutes: autoMinutes.add,
+    );
+    repo.saved['m1'] = _meeting('m1', minutesMd: null);
+
+    // 1) 旧链路：提交成功并挂在轮询上。
+    final Completer<FiletransResult> oldGate = Completer<FiletransResult>();
+    engine.waitGate = oldGate.future;
+    await svc.startFinalize('m1', wavPath: archive.existingPath!);
+    await _settle();
+    expect(engine.submitCalls, 1);
+
+    // 2) 重新生成：旧链路作废，新链路提交并挂在新的轮询上。
+    final Completer<FiletransResult> newGate = Completer<FiletransResult>();
+    engine.waitGate = newGate.future;
+    await svc.regenerateFinalize('m1');
+    await _settle();
+    expect(engine.submitCalls, 2);
+    expect(repo.saved['m1']!.finalizeStatus, FinalizeStatus.pending);
+
+    // 3) 旧链路晚到成功：静默丢弃（不落盘、不广播、不触发自动纪要）。
+    oldGate.complete(
+      FiletransResult(status: 'SUCCEEDED', segments: <TranscriptSegment>[_seg('old')]),
+    );
+    await _settle();
+    expect(autoMinutes, isEmpty, reason: '失效旧链路不得触发自动纪要');
+    final Meeting afterOld = repo.saved['m1']!;
+    expect(afterOld.finalizeStatus, FinalizeStatus.pending,
+        reason: '旧链路不得把状态改为 done');
+    expect(afterOld.segments, isEmpty, reason: '旧链路不得覆盖逐字稿');
+
+    // 4) 新链路成功：正常落盘并自动触发一次纪要生成。
+    newGate.complete(
+      FiletransResult(status: 'SUCCEEDED', segments: <TranscriptSegment>[_seg('new')]),
+    );
+    await _settle();
+    expect(repo.saved['m1']!.finalizeStatus, FinalizeStatus.done);
+    expect(autoMinutes, <String>['m1'], reason: '新链路完成后自动纪要只触发一次');
   });
 }
