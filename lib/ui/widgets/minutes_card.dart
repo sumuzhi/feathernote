@@ -95,7 +95,7 @@ class MinutesCard extends StatelessWidget {
   ///
   /// [margin] 默认带 16 顶部间距；用于「固定 header + 内容滚动」布局时
   /// 可传顶部为 0（由页面在滚动区外提供固定间隔，滚动时间距不消失）。
-  const MinutesCard({super.key, required this.view, this.margin});
+  const MinutesCard({super.key, required this.view, this.margin, this.flat = false});
 
   /// 纪要数据。
   final MinutesView view;
@@ -103,17 +103,24 @@ class MinutesCard extends StatelessWidget {
   /// 外边距。
   final EdgeInsetsGeometry? margin;
 
+  /// 平铺模式：由外层（如纪要页内容面板）提供背景与圆角裁切，自身不再绘制
+  /// 卡片背景 / 阴影 / 圆角（避免双层圆角与阴影叠加）。
+  final bool flat;
+
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin:
-          margin ?? const EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, 0),
+      margin: flat
+          ? EdgeInsets.zero
+          : (margin ?? const EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, 0)),
       padding: const EdgeInsets.fromLTRB(22, 20, 22, 6),
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        boxShadow: AppShadow.card,
-      ),
+      decoration: flat
+          ? null
+          : BoxDecoration(
+              color: AppColors.card,
+              borderRadius: BorderRadius.circular(AppRadius.card),
+              boxShadow: AppShadow.card,
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[

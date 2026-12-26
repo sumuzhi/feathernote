@@ -202,8 +202,27 @@ class HistoryScreen extends StatelessWidget {
     );
   }
 
-  /// 滚动阈值后固定展示的紧凑头部：搜索框 + 时间过滤选择器。
-  Widget _buildCompactHeader() {
+  /// 紧凑行高度常量：上下各 12 留白 + 高 40 的筛选下拉 / 缩小搜索框。
+  static const double _compactBarHeight = 40;
+  static const double _compactRowExtent = 12 + _compactBarHeight + 12;
+
+  /// 滚动收起后的缩小搜索框（去掉外层留白，高度/字号/图标同步缩小）。
+  Widget _buildCompactSearchField() {
+    return SearchField(
+      hintText: _isEmpty ? '搜索会议标题或纪要内容…' : searchHint,
+      controller: searchController,
+      enabled: !_isEmpty,
+      focused: _isSearchEmpty,
+      onChanged: onSearchChanged,
+      onClear: _isSearchEmpty ? onSearchClear : null,
+      height: _compactBarHeight,
+      padding: EdgeInsets.zero,
+      compact: true,
+    );
+  }
+
+  /// 展开态筛选控件（输入框 + 一排 chips）。
+  Widget _buildFullControls() {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -211,6 +230,76 @@ class HistoryScreen extends StatelessWidget {
         _buildSearchField(),
         _buildChips(),
       ],
+    );
+  }
+
+  /// 滚动收起后的紧凑行：筛选条件下拉（左）+ 缩小输入框（右）。
+  Widget _buildCompactHeaderRow() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.page,
+        12,
+        AppSpacing.page,
+        12,
+      ),
+      child: Row(
+        children: <Widget>[
+          _FilterDropdown(
+            filters: filters,
+            selectedIndex: selectedFilter,
+            onChanged: onFilterChanged,
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: _buildCompactSearchField()),
+        ],
+      ),
+    );
+  }
+
+  /// 由滚动进度驱动的控件区：展开态（搜索 + chips）渐隐，
+  /// 收起态（筛选下拉 + 缩小搜索框）渐显。
+  Widget _buildCollapsingControls(
+    BuildContext context,
+    double progress,
+    double height,
+  ) {
+    final double fullOpacity = (1 - progress * 1.8).clamp(0.0, 1.0);
+    final double compactOpacity = ((progress - 0.4) / 0.6).clamp(0.0, 1.0);
+    // 完全态 / 紧凑态只建当前可见的一套，避免重复输入框与残留语义节点。
+    final bool showFull = progress < 0.56;
+    final bool showCompact = progress > 0.30;
+    return ClipRect(
+      child: SizedBox(
+        height: height,
+        child: Stack(
+          clipBehavior: Clip.hardEdge,
+          children: <Widget>[
+            if (showFull)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  ignoring: progress > 0.4,
+                  child: Opacity(opacity: fullOpacity, child: _buildFullControls()),
+                ),
+              ),
+            if (showCompact)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  ignoring: progress < 0.5,
+                  child: Opacity(
+                    opacity: compactOpacity,
+                    child: _buildCompactHeaderRow(),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -242,7 +331,7 @@ class HistoryScreen extends StatelessWidget {
 
     // 滚动收起动画：
     // - 下滚时标题块随滚动缩小并淡出；
-    // - 到达阈值后搜索框 + 时间过滤选择器（chips）置顶固定；
+    // - 到达阈值后控件区吸附置顶，输入框缩小，筛选条件收为左侧下拉选择；
     // - 上滚反向还原。
     final double titleTextHeight =
         _measureText(context, '历史记录', AppTextStyles.sectionTitle);
@@ -255,12 +344,12 @@ class HistoryScreen extends StatelessWidget {
         : titleColumnHeight;
     final double titleExtent = 14 + titleRowHeight;
     final String sampleChip = filters.isEmpty ? '全部' : filters.first.label;
-    final double compactExtent = 16 +
-        AppSpacing.searchBar +
-        15 +
-        (_measureText(context, sampleChip, AppTextStyles.chip) + 16) +
-        1;
-    final double headerMaxExtent = titleExtent + compactExtent;
+    final double chipHeight =
+        _measureText(context, sampleChip, AppTextStyles.chip) + 16;
+    // 展开态控件区：顶部 16 + 搜索框 48 + chips 上间距 15 + chip 高。
+    final double fullControlsExtent =
+        16 + AppSpacing.searchBar + 15 + chipHeight + 1;
+    final double headerMaxExtent = titleExtent + fullControlsExtent;
 
     return ScreenFrame(
       scrollable: false,
@@ -272,10 +361,11 @@ class HistoryScreen extends StatelessWidget {
           SliverPersistentHeader(
             pinned: true,
             delegate: _HistoryHeaderDelegate(
-              minExtent: compactExtent,
+              minExtent: _compactRowExtent,
               maxExtent: headerMaxExtent,
+              titleExtent: titleExtent,
               titleChild: _buildTitleBlock(context, showSort: showSort),
-              compactChild: _buildCompactHeader(),
+              controlsBuilder: _buildCollapsingControls,
             ),
           ),
           SliverPadding(
@@ -363,20 +453,25 @@ class HistoryGroupView {
   final List<HistoryItemView> items;
 }
 
-/// 历史页置顶头部：标题块随滚动缩小淡出，搜索框 + 过滤 chips 吸附固定。
+/// 历史页置顶头部：标题块随滚动缩小淡出，控件区吸附固定并按进度形态切换。
 class _HistoryHeaderDelegate extends SliverPersistentHeaderDelegate {
   _HistoryHeaderDelegate({
     required this.titleChild,
-    required this.compactChild,
+    required this.controlsBuilder,
     required this.minExtent,
     required this.maxExtent,
+    required this.titleExtent,
   });
 
   /// 标题块（随滚动缩放/淡出）。
   final Widget titleChild;
 
-  /// 置顶紧凑区（搜索框 + 过滤 chips）。
-  final Widget compactChild;
+  /// 控件区构建器（展开：搜索 + chips → 收起：筛选下拉 + 缩小搜索框）。
+  final Widget Function(BuildContext context, double progress, double height)
+      controlsBuilder;
+
+  /// 标题块原始高度（随滚动进度收缩到 0）。
+  final double titleExtent;
 
   @override
   final double minExtent;
@@ -393,12 +488,16 @@ class _HistoryHeaderDelegate extends SliverPersistentHeaderDelegate {
     final double range = maxExtent - minExtent;
     final double progress =
         range <= 0 ? 1.0 : (shrinkOffset / range).clamp(0.0, 1.0);
+    final double currentHeight =
+        maxExtent - shrinkOffset.clamp(0.0, range);
+    final double titleHeight =
+        (titleExtent * (1 - progress)).clamp(0.0, currentHeight);
+    final double controlsHeight =
+        (currentHeight - titleHeight).clamp(0.0, double.infinity);
     return ColoredBox(
       color: AppColors.bg,
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
-          final double titleHeight =
-              (constraints.maxHeight - minExtent).clamp(0.0, double.infinity);
           return Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
@@ -425,8 +524,8 @@ class _HistoryHeaderDelegate extends SliverPersistentHeaderDelegate {
               ),
               SizedBox(
                 width: constraints.maxWidth,
-                height: minExtent,
-                child: compactChild,
+                height: controlsHeight,
+                child: controlsBuilder(context, progress, controlsHeight),
               ),
             ],
           );
@@ -439,8 +538,101 @@ class _HistoryHeaderDelegate extends SliverPersistentHeaderDelegate {
   bool shouldRebuild(covariant _HistoryHeaderDelegate oldDelegate) =>
       oldDelegate.minExtent != minExtent ||
       oldDelegate.maxExtent != maxExtent ||
+      oldDelegate.titleExtent != titleExtent ||
       oldDelegate.titleChild != titleChild ||
-      oldDelegate.compactChild != compactChild;
+      oldDelegate.controlsBuilder != controlsBuilder;
+}
+
+/// 筛选下拉选择（历史页滚动收起后置于输入框左侧）。
+class _FilterDropdown extends StatelessWidget {
+  const _FilterDropdown({
+    required this.filters,
+    required this.selectedIndex,
+    required this.onChanged,
+  });
+
+  final List<FilterChipView> filters;
+  final int selectedIndex;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool hasSelection =
+        selectedIndex >= 0 && selectedIndex < filters.length;
+    final String label = hasSelection ? filters[selectedIndex].label : '全部';
+    final Widget pill = Semantics(
+      button: true,
+      label: '筛选条件：$label',
+      child: Container(
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: AppColors.card,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          boxShadow: AppShadow.card,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              label,
+              style: AppTextStyles.meta.copyWith(
+                color: AppColors.ink,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 4),
+            const Icon(
+              Icons.expand_more_rounded,
+              size: 16,
+              color: AppColors.muted,
+            ),
+          ],
+        ),
+      ),
+    );
+    if (filters.isEmpty) return pill;
+    return PopupMenuButton<int>(
+      key: const ValueKey<String>('history-filter-dropdown'),
+      tooltip: '',
+      padding: EdgeInsets.zero,
+      position: PopupMenuPosition.under,
+      color: AppColors.card,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+      onSelected: onChanged,
+      itemBuilder: (BuildContext context) => <PopupMenuEntry<int>>[
+        for (int i = 0; i < filters.length; i++)
+          PopupMenuItem<int>(
+            value: i,
+            height: 40,
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    filters[i].label,
+                    style: AppTextStyles.meta.copyWith(
+                      color: i == selectedIndex ? AppColors.orange : AppColors.ink,
+                      fontWeight:
+                          i == selectedIndex ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                ),
+                if (i == selectedIndex)
+                  const Icon(
+                    Icons.check_rounded,
+                    size: 16,
+                    color: AppColors.orange,
+                  ),
+              ],
+            ),
+          ),
+      ],
+      child: pill,
+    );
+  }
 }
 
 class _SortButton extends StatelessWidget {

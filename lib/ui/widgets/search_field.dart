@@ -21,6 +21,14 @@ class SearchField extends StatelessWidget {
     this.enabled = true,
     this.onChanged,
     this.onClear,
+    this.height = AppSpacing.searchBar,
+    this.padding = const EdgeInsets.fromLTRB(
+      AppSpacing.page,
+      16,
+      AppSpacing.page,
+      0,
+    ),
+    this.compact = false,
   });
 
   /// 占位文案。
@@ -41,11 +49,20 @@ class SearchField extends StatelessWidget {
   /// 点击清除按钮回调（为空则不展示清除按钮）。
   final VoidCallback? onClear;
 
+  /// 输入框高度（默认 [AppSpacing.searchBar]；历史页滚动收起后传更小值）。
+  final double height;
+
+  /// 外层留白（默认与页面左右边距对齐并在顶部留 16；嵌在紧凑行内时传零）。
+  final EdgeInsetsGeometry padding;
+
+  /// 紧凑形态（缩小圆角内边距与字号，用于滚动收起后的历史页）。
+  final bool compact;
+
   @override
   Widget build(BuildContext context) {
     final Widget field = Container(
-      height: AppSpacing.searchBar,
-      padding: const EdgeInsets.symmetric(horizontal: 18),
+      height: height,
+      padding: EdgeInsets.symmetric(horizontal: compact ? 14 : 18),
       decoration: BoxDecoration(
         color: AppColors.card,
         borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -56,14 +73,20 @@ class SearchField extends StatelessWidget {
       ),
       child: Row(
         children: <Widget>[
-          Icon(Icons.search_rounded, size: 17, color: enabled ? AppColors.faint : AppColors.disabled),
-          const SizedBox(width: 9),
+          Icon(
+            Icons.search_rounded,
+            size: compact ? 16 : 17,
+            color: enabled ? AppColors.faint : AppColors.disabled,
+          ),
+          SizedBox(width: compact ? 7 : 9),
           Expanded(
             child: TextField(
               controller: controller,
               enabled: enabled,
               onChanged: onChanged,
-              style: AppTextStyles.input,
+              style: compact
+                  ? AppTextStyles.input.copyWith(fontSize: 13)
+                  : AppTextStyles.input,
               cursorColor: AppColors.orange,
               decoration: InputDecoration(
                 border: InputBorder.none,
@@ -72,7 +95,10 @@ class SearchField extends StatelessWidget {
                 isCollapsed: true,
                 contentPadding: EdgeInsets.zero,
                 hintText: hintText,
-                hintStyle: AppTextStyles.input.copyWith(
+                hintStyle: (compact
+                        ? AppTextStyles.input.copyWith(fontSize: 13)
+                        : AppTextStyles.input)
+                    .copyWith(
                   color: enabled ? AppColors.faint : AppColors.disabled,
                 ),
               ),
@@ -84,8 +110,8 @@ class SearchField extends StatelessWidget {
               onTap: onClear,
               behavior: HitTestBehavior.opaque,
               child: SizedBox(
-                width: 44,
-                height: 44,
+                width: compact ? 32 : 44,
+                height: compact ? 32 : 44,
                 child: Center(
                   child: Container(
                     width: 22,
@@ -106,7 +132,7 @@ class SearchField extends StatelessWidget {
     );
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, 0),
+      padding: padding,
       child: Opacity(
         opacity: enabled ? 1 : 0.55,
         child: IgnorePointer(ignoring: !enabled, child: field),

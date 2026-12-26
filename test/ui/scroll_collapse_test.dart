@@ -10,6 +10,7 @@ import 'package:smart_minutes_flutter/ui/screens/minutes_screen.dart';
 import 'package:smart_minutes_flutter/ui/theme/app_theme.dart';
 import 'package:smart_minutes_flutter/ui/widgets/filter_chips.dart';
 import 'package:smart_minutes_flutter/ui/widgets/history_card.dart';
+import 'package:smart_minutes_flutter/ui/widgets/meeting_info_card.dart';
 import 'package:smart_minutes_flutter/ui/widgets/minutes_card.dart';
 import 'package:smart_minutes_flutter/ui/widgets/search_field.dart';
 
@@ -47,11 +48,14 @@ MinutesView _minutes() => MinutesView(
 );
 
 void main() {
-  testWidgets('历史页：下滚标题缩小淡出并固定搜索/筛选，上滚还原', (WidgetTester tester) async {
+  testWidgets('历史页：下滚标题缩小淡出，输入框缩小且筛选收为左侧下拉，上滚还原', (
+    WidgetTester tester,
+  ) async {
     _setViewport(tester, const Size(390, 844));
     final List<HistoryItemView> items = <HistoryItemView>[
       for (int i = 0; i < 16; i++) _item(i),
     ];
+    int? pickedFilter;
     await tester.pumpWidget(
       MaterialApp(
         theme: buildAppTheme(),
@@ -64,7 +68,7 @@ void main() {
             FilterChipView(label: '已总结'),
           ],
           selectedFilter: 0,
-          onFilterChanged: (int _) {},
+          onFilterChanged: (int i) => pickedFilter = i,
           onFilterButton: () {},
           onTabTap: (int _) {},
           onStartRecording: () {},
@@ -79,19 +83,45 @@ void main() {
     final Finder scrollView = find.byType(CustomScrollView);
     final Finder search = find.byType(SearchField);
     final Finder chips = find.byType(FilterChipRow);
+    final Finder dropdown =
+        find.byKey(const ValueKey<String>('history-filter-dropdown'));
     final double searchTopBefore = tester.getTopLeft(search).dy;
     final double chipsTopBefore = tester.getTopLeft(chips).dy;
+    final double searchHeightBefore = tester.getSize(search).height;
     expect(searchTopBefore, greaterThan(30), reason: '初始状态标题块占据顶部空间');
+    expect(dropdown, findsNothing, reason: '未滚动时不展示筛选下拉');
 
     await tester.drag(scrollView, const Offset(0, -180));
     await _settle(tester);
     expect(tester.takeException(), isNull);
+
+    // 收起后：输入框缩小，筛选条件收为输入框左侧的下拉选择。
+    expect(find.byType(FilterChipRow), findsNothing, reason: '收起后 chip 行隐藏');
+    expect(find.byType(SearchField), findsOneWidget);
+    expect(dropdown, findsOneWidget, reason: '收起后展示筛选下拉');
     final double searchTopAfter = tester.getTopLeft(search).dy;
-    final double chipsTopAfter = tester.getTopLeft(chips).dy;
-    expect(searchTopAfter, lessThan(2), reason: '搜索框应吸附在顶部');
-    expect(chipsTopAfter, lessThanOrEqualTo(searchTopAfter + 65),
-        reason: '时间筛选器应紧随搜索框固定');
-    expect(chipsTopAfter, lessThan(chipsTopBefore), reason: '筛选块随滚动上移并固定');
+    final double searchHeightAfter = tester.getSize(search).height;
+    expect(searchTopAfter, lessThan(20), reason: '紧凑行吸附在顶部');
+    expect(searchHeightAfter, lessThan(searchHeightBefore), reason: '输入框缩小');
+    expect(searchHeightAfter, closeTo(40, 0.5));
+    final Offset dropdownTopLeft = tester.getTopLeft(dropdown);
+    final Offset searchTopLeft = tester.getTopLeft(search);
+    expect(dropdownTopLeft.dx, lessThan(searchTopLeft.dx),
+        reason: '筛选条件下拉位于输入框左侧');
+    expect(dropdownTopLeft.dy, closeTo(searchTopLeft.dy, 1.0),
+        reason: '下拉与输入框同行对齐');
+    expect(
+      find.descendant(of: dropdown, matching: find.text('全部')),
+      findsOneWidget,
+    );
+
+    // 点击下拉可选择筛选项。
+    await tester.tap(dropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('本周').last);
+    await tester.pumpAndSettle();
+    expect(pickedFilter, 2, reason: '通过下拉选择「本周」回调下标 2');
+    expect(tester.takeException(), isNull);
 
     // 标题块透明度已随滚动淡出（Opacity 祖先中出现低透明度）。
     final Iterable<Opacity> titleOpacities = tester.widgetList<Opacity>(
@@ -109,6 +139,8 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(tester.getTopLeft(search).dy, closeTo(searchTopBefore, 1.0));
     expect(tester.getTopLeft(chips).dy, closeTo(chipsTopBefore, 1.0));
+    expect(tester.getSize(search).height, closeTo(searchHeightBefore, 0.5));
+    expect(dropdown, findsNothing, reason: '还原后下拉收起，恢复 chips');
   });
 
   testWidgets('纪要页：下滚隐藏 metadata、转写入口收敛为图标，上滚还原', (WidgetTester tester) async {
@@ -136,10 +168,31 @@ void main() {
     expect(find.byKey(const ValueKey<String>('meeting-info-compact-row')), findsNothing,
         reason: '未滚动时为完整信息卡');
 
+    // header 与内容面板之间保留间隙，内容面板顶部为圆角。
+    final Finder sheet = find.byKey(const ValueKey<String>('minutes-content-sheet'));
+    expect(
+      tester.getTopLeft(sheet).dy - tester.getBottomLeft(find.byType(MeetingInfoCard)).dy,
+      closeTo(12, 1.0),
+      reason: '信息卡与内容面板之间应有 gap',
+    );
+    final ClipRRect sheetClip =
+        tester.widget<ClipRRect>(find.byKey(const ValueKey<String>('minutes-content-clip')));
+    expect(
+      sheetClip.borderRadius,
+      const BorderRadius.vertical(top: Radius.circular(AppRadius.card)),
+      reason: '内容面板顶部应有圆角',
+    );
+
     final Finder scrollView = find.byType(CustomScrollView);
     await tester.drag(scrollView, const Offset(0, -180));
     await _settle(tester);
     expect(tester.takeException(), isNull);
+
+    // 滚动收起后 gap 仍保留且内容面板未被 header 贴住。
+    final double sheetGapAfter =
+        tester.getTopLeft(sheet).dy - tester.getBottomLeft(find.byType(MeetingInfoCard)).dy;
+    expect(sheetGapAfter, closeTo(12, 1.0),
+        reason: '滚动后 header 与 content 仍需保留 gap');
 
     // 滚动后进入紧凑形态：标题缩小、metadata 淡出、转写入口只剩图标（无文案/字数）。
     final Finder compactRow = find.byKey(const ValueKey<String>('meeting-info-compact-row'));
