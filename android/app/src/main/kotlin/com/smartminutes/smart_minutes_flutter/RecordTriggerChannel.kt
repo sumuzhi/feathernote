@@ -1,9 +1,12 @@
 package com.smartminutes.smart_minutes_flutter
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -45,6 +48,30 @@ object RecordTriggerChannel {
     @Volatile
     private var commandSeq: Long = 0
 
+    /**
+     * 主界面（[MainActivity]）当前是否处于前台（onResume ~ onPause 之间）。
+     *
+     * ⚠️ 只由 [MainActivity] 维护；[RecordTriggerActivity] 是 1×1 透明触发器，
+     * 不代表「用户看得见界面」，不能置位。
+     */
+    @Volatile
+    private var uiForeground: Boolean = false
+
+    /** 由 [MainActivity] 的 onResume / onPause 更新。 */
+    fun setUiForeground(foreground: Boolean) {
+        uiForeground = foreground
+    }
+
+    /** 当前是否「用户看得见、可交互」：主界面在前台 + 屏幕点亮 + 未锁屏。 */
+    private fun canPromptUi(context: Context): Boolean {
+        if (!uiForeground) return false
+        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (power != null && !power.isInteractive) return false
+        val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        if (keyguard != null && keyguard.isKeyguardLocked) return false
+        return true
+    }
+
     /** 注册通道（幂等；重复注册会替换 handler，避免多引擎串台）。 */
     fun register(engine: FlutterEngine, context: Context) {
         val ch = MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL)
@@ -64,6 +91,23 @@ object RecordTriggerChannel {
                         Manifest.permission.RECORD_AUDIO,
                     ) == PackageManager.PERMISSION_GRANTED
                     result.success(granted)
+                }
+                "hasNotificationPermission" -> {
+                    // 纯 Context 检查，不依赖 Activity、绝不弹窗。
+                    val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) == PackageManager.PERMISSION_GRANTED
+                    } else {
+                        true
+                    }
+                    result.success(granted)
+                }
+                "canPromptUi" -> {
+                    // 只有用户真的看得见界面时才允许弹系统权限页；息屏 / 锁屏 /
+                    // 后台 / 透明触发 Activity 一律 false。
+                    result.success(canPromptUi(context))
                 }
                 "uiAttached" -> {
                     // Dart 侧确认 UI 已挂上（无需原生动作）。

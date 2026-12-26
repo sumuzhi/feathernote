@@ -14,7 +14,6 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/log/log.dart';
-import '../../core/platform/runtime_mode.dart';
 import '../../platform/record_trigger_channel.dart';
 import 'recorder_controller.dart';
 
@@ -121,15 +120,20 @@ class RecordTriggerController {
       return;
     }
 
-    // 开始录音：先确认权限（headless 下不能走插件默认查询）。
+    // 开始录音：先确认权限。
     if (phase != RecorderPhase.idle) {
       logInfo('trigger', '已在录音中（$phase），忽略开始命令');
       return;
     }
 
-    final bool granted = isHeadlessMode
-        ? await _channel.hasRecordPermission()
-        : await _container.read(micSourceFactoryProvider)().hasPermission();
+    // ⚠️ 按键触发路径一律走纯 Context 的权限态直查（原生通道），不区分
+    // headless / UI：
+    // `record` 插件的 hasPermission() 在 activity == null 时直接返回 false，
+    // 而缓存引擎的插件 Activity 绑定会被 1×1 透明触发 Activity 抢占并在其
+    // finish 后清空 —— 哪怕进程是用户先打开 app（main()）拉起的，之后息屏
+    // 长按也会被误判为「无麦克风权限」。触发路径也不该弹任何系统授权框。
+    final bool granted = await _channel.hasRecordPermission();
+    logInfo('trigger', '麦克风权限（系统权限态直查）granted=$granted');
 
     if (!granted) {
       logWarn('trigger', '麦克风权限未授予，无法开始录音（请先在 app 内授权）');

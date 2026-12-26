@@ -27,7 +27,7 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
 import '../log/log.dart';
 
-import 'runtime_mode.dart';
+import '../../platform/record_trigger_channel.dart';
 
 /// 保活前台服务（进程内单例）。
 class RecordingForegroundService {
@@ -130,19 +130,22 @@ class RecordingForegroundService {
   /// 最有效的非侵入手段。
   Future<void> _requestIgnoreBatteryOnce() async {
     if (_batteryPrompted) return;
-    _batteryPrompted = true;
-    // headless 下没有 Activity，弹不出系统对话框（会抛异常）。
-    // 跳到白名单属于「有界面时的一次性引导」，后台路径直接跳过。
-    if (isHeadlessMode) {
-      logInfo('foreground', 'headless 模式：跳过电池优化白名单请求');
-      return;
-    }
     try {
       final bool ignored = await FlutterForegroundTask.isIgnoringBatteryOptimizations;
       if (ignored) {
+        _batteryPrompted = true;
         logInfo('foreground', '电池优化白名单：已忽略，无需请求');
         return;
       }
+      // 跳到白名单属于「有界面时的一次性引导」：系统页只能在用户看得见界面
+      // （前台 + 亮屏 + 未锁屏）时弹。headless / 息屏 / 后台一律跳过。
+      // ⚠️ 不能只看 isHeadlessMode：进程若是用户先打开 app（main()）拉起的，
+      // 之后息屏长按也仍是「非 headless」，但此刻并没有可见 Activity。
+      if (!await RecordTriggerChannel.instance.canPromptUi()) {
+        logInfo('foreground', '当前无可见界面（息屏/后台/headless）：跳过电池优化白名单请求');
+        return;
+      }
+      _batteryPrompted = true;
       await FlutterForegroundTask.requestIgnoreBatteryOptimization();
       logInfo('foreground', '已弹出电池优化白名单请求（拒绝后本会话不再提示）');
     } catch (error) {
@@ -153,14 +156,32 @@ class RecordingForegroundService {
   Future<void> _start({required String notificationText}) async {
     final Stopwatch watch = Stopwatch()..start();
     try {
-      // ⚠️ headless（无界面）下不能调用 requestNotificationPermission：
-      // 它内部要拿 Activity 弹系统对话框，拿不到会抛
-      // ActivityNotAttachedException，进而**整个录音启动失败**。
-      // 通知权限在用户正常打开 app 时早已申请过，此处跳过即可。
-      if (!isHeadlessMode) {
-        await FlutterForegroundTask.requestNotificationPermission();
+      // ⚠️ 通知权限申请绝不能放在录音启动的关键路径上：
+      // flutter_foreground_task 的 requestNotificationPermission() **无条件**
+      // 走 ActivityCompat.requestPermissions（哪怕权限早已授予），会拉起系统
+      // GrantPermissionsActivity 并 await 其回调。
+      // 息屏 / 锁屏 / 后台 / 透明触发 Activity 场景下，这个系统页会停在锁屏
+      // 之上且永远等不到用户操作 → 录音卡死在前台服务启动这一步（没有声音、
+      // 没有首帧）。而且只要进程是用户先打开 app（main()）拉起的，
+      // isHeadlessMode 就是 false，旧逻辑必然踩中。
+      //
+      // 现在的判定：
+      // 1) 先做纯 Context 的授权检查 —— 已授权直接跳过，不碰 Activity；
+      // 2) 未授权时，只有主界面在前台且亮屏未锁屏才申请；
+      // 3) 其余场景跳过申请、照常启动前台服务（Android 13+ 无通知权限不影响
+      //    FGS 运行，只是通知栏不展示）。
+      final bool notificationGranted =
+          await RecordTriggerChannel.instance.hasNotificationPermission();
+      if (notificationGranted) {
+        logDebug('foreground', '通知权限已授权，无需申请');
+      } else if (await RecordTriggerChannel.instance.canPromptUi()) {
+        try {
+          await FlutterForegroundTask.requestNotificationPermission();
+        } catch (error) {
+          logWarn('foreground', '通知权限申请失败（忽略，继续启动前台服务）：$error');
+        }
       } else {
-        logInfo('foreground', 'headless 模式：跳过通知权限申请（无 Activity 可弹窗）');
+        logInfo('foreground', '通知权限未授予且当前无可见界面：跳过申请（不阻断录音）');
       }
       if (!_initialized) {
         FlutterForegroundTask.init(

@@ -57,8 +57,15 @@ class MainActivity : FlutterActivity() {
      */
     override fun onResume() {
         super.onResume()
+        // 主界面在前台：只有这种「用户看得见」的状态才允许弹系统权限页。
+        RecordTriggerChannel.setUiForeground(true)
         FeatherNoteApplication.engine?.let { engine ->
             RecordTriggerChannel.notifyUiAttached(engine)
         }
+    }
+
+    override fun onPause() {
+        RecordTriggerChannel.setUiForeground(false)
+        super.onPause()
     }
 }

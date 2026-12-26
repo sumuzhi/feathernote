@@ -12,7 +12,6 @@ import 'dart:typed_data';
 import 'package:record/record.dart';
 
 import '../../platform/record_trigger_channel.dart';
-import 'runtime_mode.dart';
 
 import '../log/log.dart';
 
@@ -51,19 +50,28 @@ class RecordMicSource implements MicSource {
 
   @override
   Future<bool> hasPermission() async {
-    // ⚠️ headless（无界面）路径必须绕开插件默认实现：
-    // `record` 的 hasPermission() 在 activity == null 时**直接返回 false**
-    // （它内部要先拿 Activity 才能申请权限，拿不到就短路）。
-    // 那会导致「长按触发录音」被误判为无权限而静默失败。
-    // 因此 headless 下改为直接查询系统权限态（原生通道）。
-    if (isHeadlessMode) {
-      final bool granted =
-          await RecordTriggerChannel.instance.hasRecordPermission();
-      logInfo('mic', '权限询问（headless 直查）结果=$granted');
-      return granted;
+    // 1) 先做纯系统权限态直查（原生 Context 检查，不依赖 Activity、绝不弹窗）。
+    final bool alreadyGranted =
+        await RecordTriggerChannel.instance.hasRecordPermission();
+    if (alreadyGranted) {
+      logInfo('mic', '权限询问（系统权限态直查）结果=true');
+      return true;
     }
 
-    // 有界面路径：`record` 的 hasPermission() 默认 request=true，权限缺失时
+    // 2) 未授权时，只有在「用户看得见主界面」（前台 + 亮屏 + 未锁屏）才让
+    // `record` 插件走默认的弹窗申请。
+    // ⚠️ 不能只看 isHeadlessMode：进程可能由用户打开 app（main()）拉起，
+    // 但此刻已息屏 / 锁屏 / 后台；这时申请会把系统授权页留在锁屏之上并让
+    // 调用方永久挂起。另外 `record` 的 hasPermission() 在 activity == null
+    // 时直接返回 false（缓存引擎的插件 Activity 绑定会被 1×1 透明触发
+    // Activity 抢占并在其 finish 后清空），所以先用 Context 直查兜底。
+    final bool canPrompt = await RecordTriggerChannel.instance.canPromptUi();
+    if (!canPrompt) {
+      logWarn('mic', '未授予麦克风权限，且当前无可见界面（息屏/锁屏/后台/headless），跳过弹窗申请');
+      return false;
+    }
+
+    // 有可见界面：`record` 的 hasPermission() 默认 request=true，权限缺失时
     // 会主动弹窗申请 —— 这正是用户首次录音时想要的行为。
     final bool granted = await _recorder.hasPermission();
     logInfo('mic', '权限询问 hasPermission(request=默认true) 结果=$granted');

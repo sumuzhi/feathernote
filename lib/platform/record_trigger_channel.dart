@@ -162,6 +162,32 @@ class RecordTriggerChannel {
     }
   }
 
+  /// 查询通知权限（纯系统权限态检查，不依赖 Activity，**不会弹窗**）。
+  Future<bool> hasNotificationPermission() async {
+    try {
+      final bool? granted =
+          await _channel.invokeMethod<bool>('hasNotificationPermission');
+      return granted ?? false;
+    } catch (error) {
+      logWarn('trigger', '查询通知权限失败（按未授权处理）：$error');
+      return false;
+    }
+  }
+
+  /// 当前是否有「用户看得见、可交互」的主界面（前台 + 亮屏 + 未锁屏）。
+  ///
+  /// 用于判断能否弹系统权限页：息屏 / 锁屏 / 后台 / 仅透明触发 Activity 时
+  /// 返回 false —— 此时发起权限申请会把系统页留在锁屏之上并让调用方永久挂起。
+  Future<bool> canPromptUi() async {
+    try {
+      final bool? ok = await _channel.invokeMethod<bool>('canPromptUi');
+      return ok ?? false;
+    } catch (error) {
+      logWarn('trigger', '查询界面可见性失败（按不可弹窗处理）：$error');
+      return false;
+    }
+  }
+
   /// 通知原生「UI 已附着」。
   Future<void> notifyUiAttached() async {
     try {
