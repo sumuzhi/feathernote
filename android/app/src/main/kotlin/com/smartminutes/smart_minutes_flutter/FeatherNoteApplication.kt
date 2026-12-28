@@ -55,6 +55,7 @@ class FeatherNoteApplication : Application() {
             GeneratedPluginRegistrant.registerWith(created)
             // 本项目的自定义通道。
             RecordTriggerChannel.register(created, application)
+            UpdateDownloadChannel.register(created, application)
             MediaImportPlugin.register(created)
 
             FlutterEngineCache.getInstance().put(ENGINE_ID, created)

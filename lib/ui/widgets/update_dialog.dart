@@ -3,7 +3,8 @@
 /// 由启动期检查（[AppUpdateChecker]）在发现新版本时触发。设计：
 /// - 标题展示远端版本号；
 /// - 正文含一句引导语 +（可选）更新说明；
-/// - 「立即更新」用 `url_launcher` 打开 APK 下载链接；
+/// - 「立即更新」走 App 内后台下载（原生前台服务，切后台/锁屏不中断，详见
+///   [downloadAndInstallUpdate]）；
 /// - 非强制更新提供「稍后」可关闭；强制更新（[RemoteVersion.forceUpdate] 或
 ///   [RemoteVersion.minVersionCode] 高于本地）则不可关闭、必须更新。
 library;

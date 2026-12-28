@@ -15,6 +15,8 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Android 13+ 前台服务通知需要该权限（否则通知不显示、服务可能起不来）。 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- App 内下载更新包的后台下载服务：PartialWakeLock 保证锁屏 / 息屏时继续下载到结束。 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- App 内安装更新包（Android 8+ 安装未知应用权限；设置页手动开启）。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 导出写公共 Download（media_store_plus）：API ≤29 需要写权限，30+ 走 MediaStore 零权限。 -->
@@ -94,6 +96,14 @@
             android:foregroundServiceType="dataSync"
             android:stopWithTask="false"
             android:exported="true" />
+        <!-- App 内更新包后台下载前台服务：dataSync 型 + stopWithTask=false
+             （切后台 / 锁屏 / 从最近任务划掉后继续下载）。进度通知、完成通知
+             直接点击安装均由服务自己维护（见 UpdateDownloadService）。 -->
+        <service
+            android:name=".UpdateDownloadService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false"
+            android:stopWithTask="false" />
         <!-- App 内安装更新包：暴露 files/updates/ 给系统包安装器（content:// URI）。
              authority 唯一，避免与其它插件声明的 FileProvider 冲突。 -->
         <provider
