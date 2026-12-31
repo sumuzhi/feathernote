@@ -118,6 +118,7 @@ class AppConfig {
     this.importDiarizationSoftLimitHours = 2,
     required this.httpTimeoutMs,
     required this.llmModel,
+    this.embeddingModel = 'text-embedding-v4',
     required this.llmEnableThinking,
     required this.llmBaseUrl,
     required this.llmTemperature,
@@ -240,6 +241,11 @@ class AppConfig {
   /// LLM 模型名。
   final String llmModel;
 
+  /// 知识库向量化（Embedding）模型名（OpenAI 兼容 `/embeddings`，默认 `text-embedding-v4`）。
+  ///
+  /// 用于本地向量库的语义检索；不可用 / 无 Key 时自动降级为本地哈希向量。
+  final String embeddingModel;
+
   /// 是否开启思考模式（默认 false，避免首字延迟与 token 挤占）。
   final bool llmEnableThinking;
 
@@ -339,6 +345,7 @@ class AppConfig {
       importDiarizationSoftLimitHours: _readInt('IMPORT_DIARIZATION_SOFT_LIMIT_HOURS', 2),
       httpTimeoutMs: _readInt('HTTP_TIMEOUT_MS', 30000),
       llmModel: _readString('BAILIAN_LLM_MODEL', 'qwen3.7-plus'),
+      embeddingModel: _readString('BAILIAN_EMBEDDING_MODEL', 'text-embedding-v4'),
       llmEnableThinking: _readBool('BAILIAN_LLM_ENABLE_THINKING', false),
       llmBaseUrl: _readString(
         'BAILIAN_LLM_BASE_URL',
@@ -400,7 +407,7 @@ class AppConfig {
   /// 不必等实时零句子才发现。
   String describeModels() =>
       'engine=$engineProvider realtime=$realtimeModel '
-      'filetrans=$filetransModel llm=$llmModel';
+      'filetrans=$filetransModel llm=$llmModel embedding=$embeddingModel';
 
   /// 解析并收敛实时模型名（不在白名单 → 回退 + 醒目告警）。
   static RealtimeModelResolution _resolveRealtimeModel() {

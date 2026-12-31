@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../backend/backend_api.dart';
 import '../../backend/di.dart';
+import '../../backend/kb/kb_service.dart';
 import '../../core/config/app_config.dart';
 import '../../domain/history_filter.dart';
 import '../../domain/meeting.dart';
@@ -47,6 +48,15 @@ final FutureProvider<BackendApi> backendProvider = FutureProvider<BackendApi>(
     ref.keepAlive();
     final BackendBundle bundle = await ref.watch(backendBundleProvider.future);
     return bundle.api;
+  },
+);
+
+/// 知识库服务（本地向量库 + 混合检索 + RAG 问答）：与后端 bundle 同生命周期。
+final FutureProvider<KbService> kbProvider = FutureProvider<KbService>(
+  (Ref ref) async {
+    ref.keepAlive();
+    final BackendBundle bundle = await ref.watch(backendBundleProvider.future);
+    return bundle.kb;
   },
 );
 

@@ -22,6 +22,7 @@ import '../pages/summary_prompt_edit_page.dart';
 import '../pages/summary_prompt_page.dart';
 import '../../backend/services/summary_prompts.dart' show SummaryPrompt;
 import '../pages/import_page.dart';
+import '../pages/kb_page.dart';
 import '../pages/meeting_page.dart';
 import '../pages/profile_page.dart';
 import '../pages/transcript_page.dart';
@@ -114,6 +115,13 @@ final GoRouter appRouter = GoRouter(
       // （压栈页，系统返回键回到设置页）。
       pageBuilder: (BuildContext context, GoRouterState state) =>
           _pushPage(state, const DataExportPage()),
+    ),
+    GoRoute(
+      path: '/kb',
+      name: 'kb',
+      // 知识库问答：本地向量索引（纪要与逐字稿）+ 带来源引用的 RAG 问答（压栈页）。
+      pageBuilder: (BuildContext context, GoRouterState state) =>
+          _pushPage(state, const KbPage()),
     ),
     GoRoute(
       path: '/summary-prompt',

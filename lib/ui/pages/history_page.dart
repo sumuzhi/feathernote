@@ -7,10 +7,13 @@
 /// - 其余 → 普通列表（04）。
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../backend/kb/kb_service.dart';
 import '../../domain/enums.dart';
 import '../../domain/history_filter.dart';
 import '../../domain/meeting.dart';
@@ -45,6 +48,16 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
   /// 滚动位置是否已恢复（数据异步到达前不跳，避免 clamp 到 0）。
   bool _scrollRestored = false;
 
+  /// 语义召回（本地向量库）结果与防抖状态。
+  ///
+  /// 只做「增量叠加」：子串命中始终优先展示，语义命中作为补充追加在后面；
+  /// 语义不可用 / 失败一律静默降级，不影响原有本地过滤。
+  List<KbSearchHit> _semanticHits = const <KbSearchHit>[];
+  String _semanticQuery = '';
+  Timer? _semanticDebounce;
+  int _semanticSeq = 0;
+  bool _kbInitialSyncTried = false;
+
   @override
   void initState() {
     super.initState();
@@ -60,6 +73,12 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
       }
     });
     _restoreScrollWhenReady();
+    // 缓存里若恢复了上次未清空的搜索词，重新触发一次语义召回。
+    if (_query.trim().isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _query.trim().isNotEmpty) _scheduleSemanticSearch(_query.trim());
+      });
+    }
   }
 
   /// 收起态搜索框失焦：若关键词已清空则退出搜索态并恢复展开头部。
@@ -108,10 +127,14 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
   /// 关键词被删空时立即恢复展开正常模式（焦点交给展开态搜索框保持键盘）。
   void _onSearchChanged(String value) {
     final bool hadCompactFocus = _compactSearchFocus.hasFocus;
+    _semanticDebounce?.cancel();
+    _semanticSeq++;
     if (value.isEmpty && _compactHeaderLocked) {
       setState(() {
         _query = '';
         _compactHeaderLocked = false;
+        _semanticHits = const <KbSearchHit>[];
+        _semanticQuery = '';
       });
       _persistAndResetScroll();
       if (hadCompactFocus) _transferFocusToExpandedSearch();
@@ -122,8 +145,13 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
     setState(() {
       _query = value;
       if (lockNow) _compactHeaderLocked = true;
+      // 关键词变了先清掉旧语义结果，避免与新关键词错配。
+      _semanticHits = const <KbSearchHit>[];
+      _semanticQuery = '';
     });
     _persistAndResetScroll();
+    final String trimmed = value.trim();
+    if (trimmed.isNotEmpty) _scheduleSemanticSearch(trimmed);
   }
 
   /// 清除搜索：清空关键词并恢复展开正常模式；收起态输入时保持键盘焦点。
@@ -131,12 +159,49 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
     final bool hadCompactFocus = _compactSearchFocus.hasFocus;
     final bool wasLocked = _compactHeaderLocked;
     _search.clear();
+    _semanticDebounce?.cancel();
+    _semanticSeq++;
     setState(() {
       _query = '';
       _compactHeaderLocked = false;
+      _semanticHits = const <KbSearchHit>[];
+      _semanticQuery = '';
     });
     _persistAndResetScroll();
     if (wasLocked && hadCompactFocus) _transferFocusToExpandedSearch();
+  }
+
+  /// 防抖调度语义召回（仅当后端已装配时启用；失败静默）。
+  void _scheduleSemanticSearch(String query) {
+    _semanticDebounce?.cancel();
+    // 只在后端 / 知识库服务已存在时走语义召回：避免在仅注入 meetingsProvider 的
+    // 单测 / 未初始化环境里触发真实后端创建。
+    if (!ref.exists(backendBundleProvider) && !ref.exists(kbProvider)) return;
+    final int seq = ++_semanticSeq;
+    _semanticDebounce = Timer(const Duration(milliseconds: 350), () {
+      _runSemanticSearch(query, seq);
+    });
+  }
+
+  Future<void> _runSemanticSearch(String query, int seq) async {
+    try {
+      final KbService kb = await ref.read(kbProvider.future);
+      if (!mounted || seq != _semanticSeq) return;
+      if (!_kbInitialSyncTried) {
+        // 首次搜索时把索引补齐（增量：已索引且内容未变的会议会跳过）。
+        await kb.syncIndex();
+        _kbInitialSyncTried = true;
+        if (!mounted || seq != _semanticSeq) return;
+      }
+      final List<KbSearchHit> hits = await kb.search(query);
+      if (!mounted || seq != _semanticSeq) return;
+      setState(() {
+        _semanticHits = hits;
+        _semanticQuery = query;
+      });
+    } catch (_) {
+      // 语义召回失败静默降级：本地子串过滤结果照常展示。
+    }
   }
 
   /// 写回缓存并回到顶部（内容已变，原位置无意义）。
@@ -156,6 +221,7 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
 
   @override
   void dispose() {
+    _semanticDebounce?.cancel();
     _compactSearchFocus.removeListener(_handleCompactSearchFocusChanged);
     _compactSearchFocus.dispose();
     _fullSearchFocus.dispose();
@@ -165,14 +231,36 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
   }
 
   List<MeetingSummary> _filtered(List<MeetingSummary> source, DateTime now) {
-    final String query = _query.trim().toLowerCase();
-    return source.where((MeetingSummary item) {
-      if (!_filter.matches(item, now)) return false;
-      if (query.isEmpty) return true;
-      return item.title.toLowerCase().contains(query) ||
+    final String rawQuery = _query.trim();
+    final String query = rawQuery.toLowerCase();
+    if (query.isEmpty) {
+      return source
+          .where((MeetingSummary item) => _filter.matches(item, now))
+          .toList(growable: false);
+    }
+    final List<MeetingSummary> direct = <MeetingSummary>[];
+    for (final MeetingSummary item in source) {
+      if (!_filter.matches(item, now)) continue;
+      if (item.title.toLowerCase().contains(query) ||
           item.minutesExcerpt.toLowerCase().contains(query) ||
-          item.minutesContent.toLowerCase().contains(query);
-    }).toList(growable: false);
+          item.minutesContent.toLowerCase().contains(query)) {
+        direct.add(item);
+      }
+    }
+    if (_semanticHits.isEmpty || _semanticQuery != rawQuery) return direct;
+    final Map<String, MeetingSummary> byId = <String, MeetingSummary>{
+      for (final MeetingSummary item in source) item.id: item,
+    };
+    final Set<String> seen = direct.map((MeetingSummary e) => e.id).toSet();
+    final List<MeetingSummary> semantic = <MeetingSummary>[];
+    for (final KbSearchHit hit in _semanticHits) {
+      final MeetingSummary? item = byId[hit.chunk.meetingId];
+      if (item == null || seen.contains(item.id)) continue;
+      if (!_filter.matches(item, now)) continue;
+      seen.add(item.id);
+      semantic.add(item);
+    }
+    return <MeetingSummary>[...direct, ...semantic];
   }
 
   @override
@@ -240,12 +328,18 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
           ? '共 ${filtered.length} 条 · 约 ${_totalHours(filtered)} 小时'
           : null,
       loadMoreText: '正在加载更多 · 已显示 ${filtered.length} / ${all.length}',
-      onClearFilters: () => _setFilterState(() {
-        _filter = const HistoryFilter();
-        _search.clear();
-        _query = '';
-        _compactHeaderLocked = false;
-      }),
+      onClearFilters: () {
+        _semanticDebounce?.cancel();
+        _semanticSeq++;
+        _setFilterState(() {
+          _filter = const HistoryFilter();
+          _search.clear();
+          _query = '';
+          _compactHeaderLocked = false;
+          _semanticHits = const <KbSearchHit>[];
+          _semanticQuery = '';
+        });
+      },
       onSearchAllTime: () => _setFilterState(
         () => _filter = _filter.copyWith(timeRange: HistoryTimeRange.all),
       ),

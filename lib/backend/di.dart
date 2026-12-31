@@ -13,6 +13,8 @@ import 'engine/bailian/bailian_engine.dart';
 import 'engine/bailian/filetrans.dart';
 import 'engine/engine.dart';
 import 'engine/mock/mock_engine.dart';
+import 'kb/kb_service.dart';
+import 'kb/kb_store.dart';
 import 'services/finalize_poller.dart';
 import 'services/import_service.dart';
 import 'services/minutes_service.dart';
@@ -31,10 +33,14 @@ class BackendBundle {
     required this.config,
     required this.engineName,
     required this.degradedReason,
+    required this.kb,
   });
 
   /// 对外唯一门面。
   final BackendApi api;
+
+  /// 知识库服务（本地向量库索引 / 混合检索 / RAG 问答）。
+  final KbService kb;
 
   /// 主数据库（释放时需 `close()`）。
   final AppDatabase database;
@@ -144,6 +150,15 @@ Future<BackendBundle> createBackend({AppConfig? config}) async {
   );
   await api.init();
 
+  // 知识库：本地向量库（SQLite 三表）+ 语义 / 本地哈希双路向量检索。
+  // 索引按需增量同步（打开知识库页 / 历史页搜索），不在启动期全量扫库。
+  final KbService kbService = KbService(
+    store: KbStore(database),
+    persistence: persistence,
+    engine: engine,
+    cfg: cfg,
+  );
+
   logInfo(
     'di',
     '后端已装配 engine=${engine.name}${degradedReason == null ? '' : '（降级：$degradedReason）'}',
@@ -154,5 +169,6 @@ Future<BackendBundle> createBackend({AppConfig? config}) async {
     config: cfg,
     engineName: engine.name,
     degradedReason: degradedReason,
+    kb: kbService,
   );
 }

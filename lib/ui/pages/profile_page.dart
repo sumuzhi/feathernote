@@ -166,6 +166,14 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           ProfileSectionView(
             title: '数据与存储',
             rows: <ProfileSettingView>[
+              // 本地向量库 + RAG 问答：索引全部会议纪要与逐字稿，可带来源引用提问。
+              ProfileSettingView(
+                icon: Icons.hub_rounded,
+                title: '知识库',
+                subtitle: '本地向量索引 · 基于全部会议纪要与逐字稿问答',
+                value: '问答',
+                onTap: () => context.push('/kb'),
+              ),
               // 用户要求：总结 Prompt 可自定义（预置 3 个 + 自定义 N 个），
               // 选其一生效、仅影响下一次总结。
               ProfileSettingView(

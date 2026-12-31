@@ -171,7 +171,7 @@ void main() {
       expect(loaded.importStatus, ImportStatus.importPending);
     });
 
-    test('PRAGMA table_info(meetings) 含新列，schema_meta 升到 4', () async {
+    test('PRAGMA table_info(meetings) 含新列，schema_meta 升到当前版本', () async {
       buildV1Database();
       final AppDatabase db = AppDatabase.forTesting(NativeDatabase(File(dbPath)));
       addTearDown(db.close);
@@ -197,7 +197,7 @@ void main() {
 
       final int? version = await DriftMeetingRepository(db).schemaVersion();
       expect(version, kSchemaVersion);
-      expect(version, 4);
+      expect(version, 5);
     });
 
     test('v3：updateMinutes 写入 minutes_prompt 并可读回（PROMPT-TAG 回归）', () async {

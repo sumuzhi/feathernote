@@ -83,6 +83,16 @@ class AppDatabase extends _$AppDatabase {
         );
         logInfo('storage', 'schema 迁移完成 v3 → v4（meetings + minutes_model 列）');
       }
+      // v4 → v5：KB 本地向量库三表（kb_chunks / kb_vectors / kb_meeting_index）。
+      if (from < 5) {
+        for (final String statement in kUpgradeV5Statements) {
+          await customStatement(statement);
+        }
+        await customStatement(
+          "UPDATE schema_meta SET value = '5' WHERE key = '$kSchemaMetaVersionKey'",
+        );
+        logInfo('storage', 'schema 迁移完成 v4 → v5（KB 本地向量库三表）');
+      }
       if (from > to) {
         logWarn('storage', 'schema 版本回退 from=$from to=$to（拒绝降级，跳过迁移）');
       }

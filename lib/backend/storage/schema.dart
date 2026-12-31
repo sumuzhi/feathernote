@@ -12,7 +12,9 @@ library;
 /// Prompt 生成，生成落盘时写入），v2 → v3 走 [kUpgradeV3Statements] 单列 ALTER。
 /// v4（MODEL-TAG）：meetings 新增 `minutes_model` 列（该纪要用哪个 LLM 模型生成，
 /// 生成落盘时写入），v3 → v4 走 [kUpgradeV4Statements] 单列 ALTER。
-const int kSchemaVersion = 4;
+/// v5（KB 本地向量库）：新增 `kb_chunks` / `kb_vectors` / `kb_meeting_index` 三表
+/// （纪要 + 逐字稿分块、向量 BLOB、逐会议索引状态），v4 → v5 走 [kUpgradeV5Statements]。
+const int kSchemaVersion = 5;
 
 /// schema 版本键名。
 const String kSchemaMetaVersionKey = 'schema_version';
@@ -94,6 +96,40 @@ CREATE TABLE IF NOT EXISTS filetrans_raw (
   json       TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+
+-- ── 知识库（本地向量库）──
+-- 文本块：一场会议 = 纪要分块（minutes）+ 逐字稿滑动窗口分块（transcript）。
+CREATE TABLE IF NOT EXISTS kb_chunks (
+  id          TEXT PRIMARY KEY,
+  meeting_id  TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+  source      TEXT NOT NULL CHECK (source IN ('minutes','transcript')),
+  chunk_index INTEGER NOT NULL DEFAULT 0,
+  start_ms    INTEGER NOT NULL DEFAULT 0,
+  end_ms      INTEGER NOT NULL DEFAULT 0,
+  speaker     TEXT,
+  text        TEXT NOT NULL,
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_kb_chunks_meeting ON kb_chunks(meeting_id);
+
+-- 向量：小端 float32 BLOB；同一 chunk 可有多套模型向量（本地哈希 / 百炼语义）。
+CREATE TABLE IF NOT EXISTS kb_vectors (
+  chunk_id   TEXT NOT NULL REFERENCES kb_chunks(id) ON DELETE CASCADE,
+  model      TEXT NOT NULL,
+  dim        INTEGER NOT NULL,
+  vector     BLOB NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (chunk_id, model)
+);
+
+-- 逐会议索引状态：内容哈希未变则跳过重建；semantic_model 非空表示语义向量已就位。
+CREATE TABLE IF NOT EXISTS kb_meeting_index (
+  meeting_id     TEXT PRIMARY KEY REFERENCES meetings(id) ON DELETE CASCADE,
+  content_hash   TEXT NOT NULL,
+  semantic_model TEXT,
+  chunk_count    INTEGER NOT NULL DEFAULT 0,
+  updated_at     TEXT NOT NULL
+);
 ''';
 
 /// 建表语句列表（按依赖顺序；供逐条执行与单测断言）。
@@ -132,6 +168,20 @@ const List<String> kSchemaStatements = <String>[
       'first_seen_ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (meeting_id, speaker_id))',
   'CREATE TABLE IF NOT EXISTS filetrans_raw (meeting_id TEXT PRIMARY KEY '
       'REFERENCES meetings(id) ON DELETE CASCADE, json TEXT NOT NULL, created_at TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS kb_chunks (id TEXT PRIMARY KEY, '
+      'meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, '
+      "source TEXT NOT NULL CHECK (source IN ('minutes','transcript')), "
+      'chunk_index INTEGER NOT NULL DEFAULT 0, start_ms INTEGER NOT NULL DEFAULT 0, '
+      'end_ms INTEGER NOT NULL DEFAULT 0, speaker TEXT, text TEXT NOT NULL, '
+      'created_at TEXT NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS idx_kb_chunks_meeting ON kb_chunks(meeting_id)',
+  'CREATE TABLE IF NOT EXISTS kb_vectors (chunk_id TEXT NOT NULL '
+      'REFERENCES kb_chunks(id) ON DELETE CASCADE, model TEXT NOT NULL, '
+      'dim INTEGER NOT NULL, vector BLOB NOT NULL, updated_at TEXT NOT NULL, '
+      'PRIMARY KEY (chunk_id, model))',
+  'CREATE TABLE IF NOT EXISTS kb_meeting_index (meeting_id TEXT PRIMARY KEY '
+      'REFERENCES meetings(id) ON DELETE CASCADE, content_hash TEXT NOT NULL, '
+      'semantic_model TEXT, chunk_count INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)',
 ];
 
 /// 外键级联开关（子表删除依赖它）。
@@ -212,4 +262,26 @@ const List<String> kUpgradeV3Statements = <String>[
 /// `minutes_model` 是无 CHECK 约束的可空列，标准 `ALTER TABLE ADD COLUMN` 即可。
 const List<String> kUpgradeV4Statements = <String>[
   'ALTER TABLE meetings ADD COLUMN minutes_model TEXT',
+];
+
+
+/// v4 → v5 迁移语句（KB 本地向量库；按序执行）。
+///
+/// 三张新表均 `IF NOT EXISTS` 且只被新功能使用，存量库无旧数据需要搬迁；
+/// 外键级联依赖 `beforeOpen` 里的 `PRAGMA foreign_keys = ON`。
+const List<String> kUpgradeV5Statements = <String>[
+  'CREATE TABLE IF NOT EXISTS kb_chunks (id TEXT PRIMARY KEY, '
+      'meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, '
+      "source TEXT NOT NULL CHECK (source IN ('minutes','transcript')), "
+      'chunk_index INTEGER NOT NULL DEFAULT 0, start_ms INTEGER NOT NULL DEFAULT 0, '
+      'end_ms INTEGER NOT NULL DEFAULT 0, speaker TEXT, text TEXT NOT NULL, '
+      'created_at TEXT NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS idx_kb_chunks_meeting ON kb_chunks(meeting_id)',
+  'CREATE TABLE IF NOT EXISTS kb_vectors (chunk_id TEXT NOT NULL '
+      'REFERENCES kb_chunks(id) ON DELETE CASCADE, model TEXT NOT NULL, '
+      'dim INTEGER NOT NULL, vector BLOB NOT NULL, updated_at TEXT NOT NULL, '
+      'PRIMARY KEY (chunk_id, model))',
+  'CREATE TABLE IF NOT EXISTS kb_meeting_index (meeting_id TEXT PRIMARY KEY '
+      'REFERENCES meetings(id) ON DELETE CASCADE, content_hash TEXT NOT NULL, '
+      'semantic_model TEXT, chunk_count INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)',
 ];
